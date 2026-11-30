@@ -3,10 +3,11 @@
   "name": "december-finisher",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+  // public/ is packed into the Worker bundle rather than uploaded as static assets;
+  // scripts/build-static.mjs explains why.
+  "build": {
+    "command": "node scripts/build-static.mjs",
+    "watch_dir": "public"
   },
   "d1_databases": [
     {
@@ -15,5 +16,7 @@
       "database_id": "6c914931-66f9-46ac-9f7b-84182907dd26"
     }
   ],
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": true }
 }

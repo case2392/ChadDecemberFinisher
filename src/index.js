@@ -1,5 +1,5 @@
-// Worker entry point. Static files are served by the assets binding; everything under
-// /api/ is answered here.
+// Worker entry point. Everything under /api/ is answered by the route table; every other
+// path is one of the site's static files, packed into the bundle by scripts/build-static.mjs.
 
 import { requireAdmin } from './auth.js';
 import { requestNow } from './clock.js';
@@ -8,6 +8,10 @@ import { rateLimitKey } from './lib/ip.js';
 import { ValidationError } from './lib/validate.js';
 import { findRoute, needsAdminSession } from './router.js';
 import { ensureSchema } from './schema.js';
+import { serveStatic } from './static.js';
+import { FILES, HEADER_RULES } from './generated/static-files.js';
+
+const SITE = { files: FILES, rules: HEADER_RULES };
 
 function buildContext(request, env, url) {
   const now = requestNow(request, env);
@@ -56,7 +60,7 @@ function toErrorResponse(error) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return serveStatic(request, url, SITE);
     try {
       return await handleApi(request, env, url);
     } catch (error) {

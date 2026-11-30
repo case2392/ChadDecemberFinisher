@@ -26,10 +26,20 @@ Instagram or any social-media handle, channel or follow requirement.
 ## 1. Stack and layout
 
 - **Cloudflare Worker** (plain JavaScript ES modules, no framework, no bundler config) +
-  **D1** (SQLite) + **Workers Static Assets**. One deployable unit. No build step:
-  the frontend is hand-written HTML/CSS/vanilla JS modules served from `public/`.
-- `wrangler.jsonc` already exists: assets from `./public`, Worker runs first only for
-  `/api/*`, D1 binding `DB`. Node 22, wrangler 4 are installed (`npx wrangler`).
+  **D1** (SQLite). One deployable unit. The frontend is hand-written HTML/CSS/vanilla JS
+  modules in `public/`.
+- **The Worker serves `public/` itself.** `scripts/build-static.mjs` packs every file
+  under `public/` into `src/generated/static-files.js` (git-ignored), and `src/static.js`
+  serves them with content types, ETag/304 revalidation and the headers declared in
+  `public/_headers` (Cloudflare's `_headers` syntax; later matching rules win). wrangler
+  runs the pack step automatically before `dev` and `deploy` and whenever `public/`
+  changes. Workers Static Assets is deliberately not used: its upload step cannot be
+  authenticated from the environment this project is deployed from. Consequences:
+  files named `_something` or `.something` are never served; only the file types listed
+  in the pack script are packed; `/dir` redirects to `/dir/`; unknown paths get
+  `public/404.html` with status 404; keep `public/` small (2 MB cap).
+- `wrangler.jsonc` already exists: the pack step, D1 binding `DB`, production database
+  id. Node 22, wrangler 4 are installed (`npx wrangler`).
 - No runtime npm dependencies. Dev dependency: wrangler only.
 - **It runs on the Workers Free plan: about 10 ms of CPU per request and at most 50 D1
   calls per request.** Waiting on D1 is not CPU, but hashing, big loops and large
@@ -48,7 +58,7 @@ public/
   app.js, js/*.js    participant app modules
   styles.css
   manifest.webmanifest, favicon.svg, icons/*
-  _headers           security headers for static files (participant UI owns)
+  _headers           security headers for static files (participant UI owns; applied by src/static.js)
   admin/index.html   admin panel                (admin UI owns)
   admin/admin.js, admin/admin.css
 tests/unit/*.test.js node:test, pure logic     (backend owns)
@@ -56,6 +66,7 @@ tests/api/*.test.js  node:test against a running `wrangler dev`
 tests/e2e/           Playwright (added at integration)
 scripts/run-api-tests.mjs   starts wrangler dev on a free port with a fresh
                             --persist-to temp dir, runs tests/api, tears down
+scripts/build-static.mjs    packs public/ into the Worker bundle (run by wrangler)
 ```
 
 ## 2. Rules of the challenge (source of truth for scoring)
