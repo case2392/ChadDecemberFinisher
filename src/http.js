@@ -1,6 +1,9 @@
 // JSON responses, error types, request-body parsing and cookies.
 
-const MAX_BODY_BYTES = 16 * 1024;
+export const JSON_TYPE = 'application/json';
+export const BINARY_TYPE = 'application/octet-stream';
+
+const MAX_JSON_BYTES = 16 * 1024;
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 const BASE_HEADERS = {
@@ -26,11 +29,12 @@ export const invalidCredentials = (message) => new HttpError(401, 'invalid_crede
 export const forbidden = (message) => new HttpError(403, 'forbidden', message);
 export const notFound = (message = "We couldn't find that.") => new HttpError(404, 'not_found', message);
 export const conflict = (message) => new HttpError(409, 'conflict', message);
+const tooLarge = (message) => new HttpError(413, 'too_large', message);
 
-export function jsonResponse(body, { status = 200, headers } = {}) {
+function jsonResponse(body, { status = 200, headers } = {}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...BASE_HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...headers },
+    headers: { ...BASE_HEADERS, 'Content-Type': `${JSON_TYPE}; charset=utf-8`, ...headers },
   });
 }
 
@@ -47,14 +51,14 @@ export function errorResponse(error) {
   return jsonResponse({ ok: false, error: detail }, { status: error.status, headers: error.headers });
 }
 
+/** Headers of a file download: never cached, never sniffed, saved rather than shown. */
+export function downloadHeaders(contentType, contentDisposition) {
+  return { ...BASE_HEADERS, 'Content-Type': contentType, 'Content-Disposition': contentDisposition };
+}
+
+/** A download. `filename` must be plain ASCII without quotes; the callers build it that way. */
 export function fileResponse(content, contentType, filename) {
-  return new Response(content, {
-    headers: {
-      ...BASE_HEADERS,
-      'Content-Type': contentType,
-      'Content-Disposition': `attachment; filename="${filename}"`,
-    },
-  });
+  return new Response(content, { headers: downloadHeaders(contentType, `attachment; filename="${filename}"`) });
 }
 
 export function isMutating(method) {
@@ -63,13 +67,14 @@ export function isMutating(method) {
 
 /**
  * The cross-site request forgery guard for every request that changes something.
- * Requiring a JSON content type means another site cannot send the request with a plain
- * HTML form, and a browser-supplied Origin has to be this site itself.
+ * Requiring a content type that an HTML form cannot send (JSON, or raw bytes for the
+ * file upload) means another site cannot make the request without a CORS preflight,
+ * which is never granted; and a browser-supplied Origin has to be this site itself.
  */
-export function assertTrustedMutation(request, url) {
+export function assertTrustedMutation(request, url, expectedType) {
   const contentType = (request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
-  if (contentType !== 'application/json') {
-    throw new HttpError(415, 'bad_request', 'Requests that change something must be sent with Content-Type: application/json.');
+  if (contentType !== expectedType) {
+    throw new HttpError(415, 'bad_request', `This request must be sent with Content-Type: ${expectedType}.`);
   }
   const origin = request.headers.get('Origin');
   if (origin !== null && !originMatchesHost(origin, url.host)) {
@@ -85,32 +90,41 @@ function originMatchesHost(origin, host) {
   }
 }
 
-async function readLimitedText(request) {
-  const tooLarge = () => new HttpError(413, 'bad_request', 'That request is too large.');
-  if (Number(request.headers.get('Content-Length') ?? 0) > MAX_BODY_BYTES) throw tooLarge();
-  if (!request.body) return '';
+/**
+ * Reads the whole request body, refusing with `tooLargeMessage` (413) as soon as it is
+ * known to be over `maxBytes`: up front when Content-Length says so, and again while
+ * reading, because that header can be missing or wrong.
+ */
+export async function readBody(request, maxBytes, tooLargeMessage) {
+  if (Number(request.headers.get('Content-Length') ?? 0) > maxBytes) throw tooLarge(tooLargeMessage);
+  if (!request.body) return new Uint8Array(0);
 
-  // Count bytes while reading so an oversized body is abandoned instead of buffered.
   const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
+  const parts = [];
   let received = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     received += value.byteLength;
-    if (received > MAX_BODY_BYTES) {
+    if (received > maxBytes) {
       await reader.cancel();
-      throw tooLarge();
+      throw tooLarge(tooLargeMessage);
     }
-    text += decoder.decode(value, { stream: true });
+    parts.push(value);
   }
-  return text + decoder.decode();
+
+  const body = new Uint8Array(received);
+  let offset = 0;
+  for (const part of parts) {
+    body.set(part, offset);
+    offset += part.byteLength;
+  }
+  return body;
 }
 
 /** Parses the request body as a JSON object. An empty body counts as `{}`. */
 export async function readJsonObject(request) {
-  const text = await readLimitedText(request);
+  const text = new TextDecoder().decode(await readBody(request, MAX_JSON_BYTES, 'That request is too large.'));
   if (text.trim() === '') return {};
   let value;
   try {

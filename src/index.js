@@ -3,7 +3,7 @@
 
 import { requireAdmin } from './auth.js';
 import { requestNow } from './clock.js';
-import { HttpError, assertTrustedMutation, errorResponse, isMutating, notFound } from './http.js';
+import { BINARY_TYPE, HttpError, JSON_TYPE, assertTrustedMutation, errorResponse, isMutating, notFound } from './http.js';
 import { rateLimitKey } from './lib/ip.js';
 import { ValidationError } from './lib/validate.js';
 import { findRoute, needsAdminSession } from './router.js';
@@ -19,18 +19,22 @@ function buildContext(request, env, url) {
     now,
     nowIso: new Date(now).toISOString(),
     secure: url.protocol === 'https:',
-    // Cloudflare sets CF-Connecting-IP itself in production, so clients cannot forge it.
+    // The secret mixed into every PIN and password hash; unset in local development.
+    pepper: env.PIN_PEPPER ?? '',
+    // Cloudflare's edge sets CF-Connecting-IP on every request it forwards and discards
+    // any value the client sent, so in production this cannot be forged. Only against a
+    // local dev server can a client choose it (the API tests do, to get separate limits).
     clientKey: rateLimitKey(request.headers.get('CF-Connecting-IP')),
   };
 }
 
 async function handleApi(request, env, url) {
   const ctx = buildContext(request, env, url);
-  if (isMutating(request.method)) assertTrustedMutation(request, url);
+  const route = findRoute(request.method, url.pathname);
+  if (isMutating(request.method)) assertTrustedMutation(request, url, route.rawBody ? BINARY_TYPE : JSON_TYPE);
   await ensureSchema(ctx.db, ctx.nowIso);
   if (needsAdminSession(url.pathname)) ctx.adminTokenHash = await requireAdmin(ctx);
 
-  const route = findRoute(request.method, url.pathname);
   if (route.handler) return route.handler(ctx, route.params);
   if (route.allowed.length > 0) {
     throw new HttpError(405, 'bad_request', `This address doesn't accept ${request.method} requests.`, {

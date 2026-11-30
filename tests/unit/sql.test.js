@@ -4,10 +4,11 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 
-import { DEFAULT_ACTIVITIES } from '../../src/defaults.js';
 import { addDays, weekIndexOf } from '../../src/lib/dates.js';
+import { rankUsers } from '../../src/lib/scoring.js';
 import { RESCORE_ALL_CHECKINS_SQL, STORE_CHECKIN_SQL, refreshAggregatesSql } from '../../src/lib/sql.js';
 import { SCHEMA_STATEMENTS } from '../../src/schema.js';
+import { publicUserQuery, userWithRankQuery } from '../../src/store.js';
 
 let DatabaseSync = null;
 try {
@@ -19,10 +20,17 @@ try {
 const START = '2026-12-01';
 const END = '2026-12-31';
 const NOW = '2026-12-10T18:00:00.000Z';
+// The activities every test starts with, in id order: three daily, two weekly, one monthly.
+const ACTIVITIES = [
+  { tier: 'daily', points: 1 }, { tier: 'daily', points: 1 }, { tier: 'daily', points: 1 },
+  { tier: 'weekly', points: 3 }, { tier: 'weekly', points: 3 },
+  { tier: 'monthly', points: 5 },
+];
 const DAILY = [1, 2, 3];
-const WEEKLY_A = 21;
-const WEEKLY_B = 22;
-const MONTHLY_A = 31;
+const WEEKLY_A = 4;
+const WEEKLY_B = 5;
+const MONTHLY_A = 6;
+const UNKNOWN = 9999;
 
 describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not available in this version of Node' }, () => {
   let db;
@@ -31,17 +39,20 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
     db = new DatabaseSync(':memory:');
     for (const statement of SCHEMA_STATEMENTS) db.exec(statement);
     const insertActivity = db.prepare('INSERT INTO activities (tier, label, points, sort, created_at) VALUES (?, ?, ?, ?, ?)');
-    for (const activity of DEFAULT_ACTIVITIES) {
-      insertActivity.run(activity.tier, activity.label, activity.points, activity.sort, NOW);
-    }
+    ACTIVITIES.forEach((activity, index) => {
+      insertActivity.run(activity.tier, `Activity ${index + 1}`, activity.points, index + 1, NOW);
+    });
     addUser('Sam');
     addUser('Alex');
   });
 
   function addUser(name) {
     const result = db
-      .prepare("INSERT INTO users (name, name_key, pin_hash, pin_salt, created_at) VALUES (?, ?, 'h', 's', ?)")
-      .run(name, name.toLowerCase(), NOW);
+      .prepare(
+        `INSERT INTO users (name, name_key, email, email_key, pin_hash, pin_salt, created_at)
+         VALUES (?1, lower(?1), ?2, lower(?2), 'h', 's', ?3)`,
+      )
+      .run(name, `${name}@example.com`, NOW);
     return Number(result.lastInsertRowid);
   }
 
@@ -72,7 +83,7 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
     test('scores it from the activities: 1 per daily, 3 per weekly, 5 per monthly', () => {
       assert.equal(store(1, '2026-12-03', [...DAILY, WEEKLY_A, MONTHLY_A]), 1);
       const row = checkin(1, '2026-12-03');
-      assert.equal(row.acts, '[1,2,3,21,31]');
+      assert.equal(row.acts, JSON.stringify([...DAILY, WEEKLY_A, MONTHLY_A]));
       assert.equal(row.points, 3 + 3 + 5);
       assert.equal(row.daily_count, 3);
       assert.equal(row.extra_count, 2);
@@ -125,7 +136,7 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
     });
 
     test('check-ins dated outside the challenge do not block anything', () => {
-      db.prepare("INSERT INTO checkins VALUES (1, '2026-11-30', '[31]', 5, 0, 1, ?)").run(NOW);
+      db.prepare("INSERT INTO checkins VALUES (1, '2026-11-30', ?, 5, 0, 1, ?)").run(JSON.stringify([MONTHLY_A]), NOW);
       assert.equal(store(1, '2026-12-02', [MONTHLY_A]), 1);
     });
 
@@ -219,6 +230,15 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
       assert.deepEqual(aggregates(idle), { points: 0, days: 0, total_acts: 0, last_date: null, run_len: 0, best_streak: 0 });
     });
 
+    test('bonus points entered by the organizer are left alone', () => {
+      logDays(1, ['2026-12-01']);
+      db.prepare("UPDATE users SET bonus_points = 40, bonus_note = 'Paper tracker' WHERE id = 1").run();
+      refreshOne(1);
+      refreshAll();
+      const { points, bonus_points: bonusPoints, bonus_note: bonusNote } = user(1);
+      assert.deepEqual({ points, bonusPoints, bonusNote }, { points: 3, bonusPoints: 40, bonusNote: 'Paper tracker' });
+    });
+
     test('only check-ins dated inside the challenge count', () => {
       logDays(1, ['2026-12-01', '2026-12-02']);
       db.prepare("INSERT INTO checkins VALUES (1, '2026-11-30', '[1,2,3]', 3, 3, 0, ?)").run(NOW);
@@ -255,13 +275,40 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
     });
 
     test('tier counts are rebuilt and an id with no activity scores nothing', () => {
-      db.prepare("INSERT INTO checkins VALUES (1, '2026-12-01', '[1,21,31,9999]', 0, 0, 0, ?)").run(NOW);
-      db.prepare("INSERT INTO checkins VALUES (1, '2026-12-02', '[9999]', 7, 7, 7, ?)").run(NOW);
+      const mixed = JSON.stringify([1, WEEKLY_A, MONTHLY_A, UNKNOWN]);
+      db.prepare("INSERT INTO checkins VALUES (1, '2026-12-01', ?, 0, 0, 0, ?)").run(mixed, NOW);
+      db.prepare("INSERT INTO checkins VALUES (1, '2026-12-02', ?, 7, 7, 7, ?)").run(JSON.stringify([UNKNOWN]), NOW);
       db.prepare(RESCORE_ALL_CHECKINS_SQL).run();
       const first = checkin(1, '2026-12-01');
       assert.deepEqual([first.points, first.daily_count, first.extra_count], [9, 1, 2]);
       const second = checkin(1, '2026-12-02');
       assert.deepEqual([second.points, second.daily_count, second.extra_count], [0, 0, 0]);
+    });
+  });
+
+  describe('rank', () => {
+    // Runs a statement built for D1 against the in-memory database.
+    const capture = { prepare: (sql) => ({ bind: (...values) => ({ sql, values }) }) };
+    const rankFrom = (query) => db.prepare(query.sql).get(...query.values).rank;
+
+    test('the rank a profile shows matches the leaderboard, with ties and bonus points', () => {
+      const standings = [
+        // name, check-in points, days, bonus points
+        ['Ann', 100, 10, 0], ['Ben', 90, 9, 10], ['Cal', 100, 10, 0], ['Dee', 40, 9, 60], ['Eve', 0, 0, 150], ['Fay', 0, 0, 0],
+      ];
+      const setStanding = db.prepare('UPDATE users SET points = ?, days = ?, bonus_points = ? WHERE id = ?');
+      for (const [name, points, days, bonusPoints] of standings) setStanding.run(points, days, bonusPoints, addUser(name));
+
+      const everyone = db.prepare('SELECT id, name, points, days, bonus_points FROM users').all();
+      const expected = rankUsers(everyone);
+      assert.deepEqual(
+        expected.map((entry) => [entry.name, entry.rank]),
+        [['Eve', 1], ['Ann', 2], ['Cal', 2], ['Ben', 4], ['Dee', 4], ['Alex', 6], ['Fay', 6], ['Sam', 6]],
+      );
+      for (const entry of expected) {
+        assert.equal(rankFrom(publicUserQuery(capture, entry.id)), entry.rank, `public rank of ${entry.name}`);
+        assert.equal(rankFrom(userWithRankQuery(capture, entry.id)), entry.rank, `own rank of ${entry.name}`);
+      }
     });
   });
 });

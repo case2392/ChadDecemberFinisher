@@ -3,9 +3,9 @@ import { describe, test } from 'node:test';
 
 import { DEFAULT_SETTINGS } from '../../src/defaults.js';
 import {
-  ValidationError, cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBoolean, cleanEmail, cleanGoal,
-  cleanJoinCode, cleanName, cleanPin, cleanSettingsPatch, cleanTier, joinCodesMatch, nameKey, parseIdList,
-  requireKnownFields,
+  MAX_BONUS_POINTS, ValidationError, cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBonusNote,
+  cleanBonusPoints, cleanBoolean, cleanEmail, cleanGoal, cleanJoinCode, cleanName, cleanPin, cleanSettingsPatch,
+  cleanTier, emailKey, joinCodesMatch, nameKey, parseIdList, requireKnownFields,
 } from '../../src/lib/validate.js';
 
 /** Asserts a ValidationError for `field` whose message is a full sentence a person could read. */
@@ -86,12 +86,11 @@ describe('goal, email and join code', () => {
     assertInvalid(() => cleanGoal(7), 'goal');
   });
 
-  test('email is optional and blank clears it', () => {
-    assert.equal(cleanEmail(undefined), null);
-    assert.equal(cleanEmail(null), null);
-    assert.equal(cleanEmail(''), null);
-    assert.equal(cleanEmail('   '), null);
+  test('email is required and tidied; its key ignores capital letters', () => {
     assert.equal(cleanEmail(' Sam@Example.com '), 'Sam@Example.com');
+    assert.equal(emailKey(cleanEmail(' Sam@Example.com ')), 'sam@example.com');
+    assert.equal(emailKey('SAM@EXAMPLE.COM'), emailKey('sam@example.com'));
+    for (const missing of [undefined, null, '', '   ']) assertInvalid(() => cleanEmail(missing), 'email');
   });
 
   test('email must look like an email and fit in 120 characters', () => {
@@ -100,6 +99,21 @@ describe('goal, email and join code', () => {
     }
     assertInvalid(() => cleanEmail(`${'a'.repeat(120)}@example.com`), 'email');
     assertInvalid(() => cleanEmail(5), 'email');
+  });
+
+  test('bonus points are whole numbers from 0 to the cap, with an optional short note', () => {
+    assert.equal(cleanBonusPoints(0), 0);
+    assert.equal(cleanBonusPoints(250), 250);
+    assert.equal(cleanBonusPoints('75'), 75);
+    assert.equal(cleanBonusPoints(MAX_BONUS_POINTS), MAX_BONUS_POINTS);
+    for (const bad of [-1, MAX_BONUS_POINTS + 1, 2.5, 'many', null, undefined, true]) {
+      assertInvalid(() => cleanBonusPoints(bad), 'bonus_points');
+    }
+    assert.equal(cleanBonusNote('  From the  PDF tracker '), 'From the PDF tracker');
+    assert.equal(cleanBonusNote(undefined), '');
+    assert.equal(cleanBonusNote('n'.repeat(140)).length, 140);
+    assertInvalid(() => cleanBonusNote('n'.repeat(141)), 'bonus_note');
+    assertInvalid(() => cleanBonusNote(12), 'bonus_note');
   });
 
   test('join codes ignore case and surrounding spaces', () => {
@@ -175,11 +189,27 @@ describe('settings', () => {
 
   test('every editable key accepts a sensible value', () => {
     const all = {
-      title: 'T', subtitle: '2027', host_name: 'Chad', tagline: 'Go', why_text: 'Because.',
-      start_date: '2026-12-01', end_date: '2026-12-31', timezone: 'Europe/London', grace_days: 0,
-      registration_open: false, join_code: 'abc', announcement: 'Hi', max_participants: 25,
+      title: 'T', subtitle: '2027', eyebrow: 'Team', tagline: 'Go', why_text: 'Because.',
+      start_date: '2026-12-01', end_date: '2026-12-31', kickoff_time: '06:30', timezone: 'Europe/London',
+      grace_days: 0, registration_open: false, join_code: 'abc', announcement: 'Hi', max_participants: 25,
     };
     assert.deepEqual(patch(all), all);
+    // Nothing the organizer can edit is missing from the list above.
+    const editable = Object.keys(DEFAULT_SETTINGS).filter((key) => key !== 'admin_password_hash');
+    assert.deepEqual(Object.keys(all).sort(), editable.sort());
+  });
+
+  test('kickoff time is a 24-hour HH:MM time', () => {
+    assert.equal(patch({ kickoff_time: '00:00' }).kickoff_time, '00:00');
+    assert.equal(patch({ kickoff_time: '23:59' }).kickoff_time, '23:59');
+    for (const bad of ['3:00 PM', '24:00', '15:60', '9:00', '1500', '', null, 15]) {
+      assertInvalid(() => patch({ kickoff_time: bad }), 'kickoff_time');
+    }
+  });
+
+  test('the eyebrow may be emptied to hide it', () => {
+    assert.equal(patch({ eyebrow: '  ' }).eyebrow, '');
+    assertInvalid(() => patch({ eyebrow: 'e'.repeat(61) }), 'eyebrow');
   });
 
   test('why_text keeps paragraphs but tidies the spacing', () => {
@@ -194,6 +224,7 @@ describe('settings', () => {
     assertInvalid(() => patch({ titel: 'x' }), 'titel');
     assertInvalid(() => patch({ admin_password_hash: null }), 'admin_password_hash');
     assertInvalid(() => patch({ schema_version: 2 }), 'schema_version');
+    assertInvalid(() => patch({ host_name: 'Chad' }), 'host_name');
   });
 
   test('text limits', () => {

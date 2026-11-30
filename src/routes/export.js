@@ -3,18 +3,18 @@
 import { badRequest, fileResponse } from '../http.js';
 import { toCsv } from '../lib/csv.js';
 import { computePhase, listDates, weekIndexOf } from '../lib/dates.js';
-import { currentStreak, rankUsers, streakAnchor } from '../lib/scoring.js';
+import { currentStreak, rankUsers, scoreOf, streakAnchor } from '../lib/scoring.js';
 import { parseSettings, settingsQuery } from '../settings.js';
 import { TIER_ORDER, allUsersQuery } from '../store.js';
 
 function leaderboardRows(users, anchor) {
   const header = [
-    'rank', 'name', 'email', 'goal', 'points', 'days_logged', 'current_streak', 'best_streak',
-    'joined_at', 'last_active_at',
+    'rank', 'name', 'email', 'score', 'checkin_points', 'bonus_points', 'bonus_note', 'days_logged',
+    'current_streak', 'best_streak', 'uploads', 'joined_at', 'last_active_at',
   ];
   const rows = rankUsers(users).map((user) => [
-    user.rank, user.name, user.email, user.goal, user.points, user.days,
-    currentStreak(user, anchor), user.best_streak, user.created_at, user.last_active_at,
+    user.rank, user.name, user.email, scoreOf(user), user.points, user.bonus_points, user.bonus_note, user.days,
+    currentStreak(user, anchor), user.best_streak, user.upload_count, user.created_at, user.last_active_at,
   ]);
   return [header, ...rows];
 }
@@ -28,7 +28,10 @@ function checkinRows(loggedActivities, settings) {
   return [header, ...rows];
 }
 
-/** Matrix: one row per participant, one column per challenge date; a blank cell is a day not logged. */
+/**
+ * Matrix: one row per participant with a column per challenge date holding that day's
+ * points (blank = not logged), then the bonus points and the total score.
+ */
 function dailyRows(users, dayPoints, settings) {
   const dates = listDates(settings.start_date, settings.end_date);
   const pointsByUser = new Map();
@@ -38,9 +41,9 @@ function dailyRows(users, dayPoints, settings) {
   }
   const rows = rankUsers(users).map((user) => {
     const days = pointsByUser.get(user.id) ?? new Map();
-    return [user.name, ...dates.map((date) => days.get(date) ?? ''), user.points];
+    return [user.name, ...dates.map((date) => days.get(date) ?? ''), user.bonus_points, scoreOf(user)];
   });
-  return [['name', ...dates, 'total'], ...rows];
+  return [['name', ...dates, 'bonus', 'total'], ...rows];
 }
 
 function loggedActivitiesQuery(db, settings) {

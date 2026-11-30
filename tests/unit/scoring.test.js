@@ -2,16 +2,20 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { DEFAULT_ACTIVITIES } from '../../src/defaults.js';
-import { buildScoring, currentStreak, rankUsers, streakAnchor } from '../../src/lib/scoring.js';
+import { buildScoring, currentStreak, rankUsers, scoreOf, streakAnchor } from '../../src/lib/scoring.js';
 
 describe('max score', () => {
-  test('the default activities over December add up to 820', () => {
-    assert.deepEqual(buildScoring(DEFAULT_ACTIVITIES, 31, 5), {
-      max_points: 820,
-      daily_count: 20,
-      weekly_count: 10,
-      monthly_count: 10,
-      daily_points_per_day: 20,
+  test('the default activities: every daily each day, every weekly each week, every monthly once', () => {
+    const ofTier = (tier) => DEFAULT_ACTIVITIES.filter((activity) => activity.tier === tier);
+    const pointsOf = (tier) => ofTier(tier).reduce((sum, activity) => sum + activity.points, 0);
+    const days = 31;
+    const weeks = 5;
+    assert.deepEqual(buildScoring(DEFAULT_ACTIVITIES, days, weeks), {
+      max_points: pointsOf('daily') * days + pointsOf('weekly') * weeks + pointsOf('monthly'),
+      daily_count: ofTier('daily').length,
+      weekly_count: ofTier('weekly').length,
+      monthly_count: ofTier('monthly').length,
+      daily_points_per_day: pointsOf('daily'),
     });
   });
 
@@ -72,9 +76,15 @@ describe('current streak', () => {
 });
 
 describe('leaderboard order and ranks', () => {
-  const user = (id, name, points, days) => ({ id, name, points, days });
+  const user = (id, name, points, days, bonusPoints = 0) => ({ id, name, points, days, bonus_points: bonusPoints });
 
-  test('orders by points, then days logged, then name without regard to case', () => {
+  test('the score is check-in points plus bonus points', () => {
+    assert.equal(scoreOf(user(1, 'A', 40, 4)), 40);
+    assert.equal(scoreOf(user(1, 'A', 40, 4, 25)), 65);
+    assert.equal(scoreOf(user(1, 'A', 0, 0, 300)), 300);
+  });
+
+  test('orders by score, then days logged, then name without regard to case', () => {
     const ranked = rankUsers([
       user(1, 'zoe', 50, 5),
       user(2, 'Adam', 50, 5),
@@ -85,7 +95,7 @@ describe('leaderboard order and ranks', () => {
     assert.deepEqual(ranked.map((entry) => entry.name), ['Lee', 'Mia', 'Adam', 'bob', 'zoe']);
   });
 
-  test('equal points and days share a rank and the next rank skips', () => {
+  test('equal score and days share a rank and the next rank skips', () => {
     const ranked = rankUsers([
       user(1, 'A', 100, 10),
       user(2, 'B', 90, 9),
@@ -95,9 +105,29 @@ describe('leaderboard order and ranks', () => {
     assert.deepEqual(ranked.map((entry) => entry.rank), [1, 2, 2, 4]);
   });
 
-  test('the same points with different days are different ranks', () => {
+  test('the same score with different days are different ranks', () => {
     const ranked = rankUsers([user(1, 'A', 90, 8), user(2, 'B', 90, 9), user(3, 'C', 90, 9), user(4, 'D', 90, 7)]);
     assert.deepEqual(ranked.map((entry) => [entry.name, entry.rank]), [['B', 1], ['C', 1], ['A', 3], ['D', 4]]);
+  });
+
+  test('bonus points lift a participant past people with more check-in points', () => {
+    const ranked = rankUsers([
+      user(1, 'Online', 120, 10),
+      user(2, 'Paper', 0, 0, 150),
+      user(3, 'Mixed', 60, 5, 50),
+    ]);
+    assert.deepEqual(ranked.map((entry) => [entry.name, entry.rank]), [['Paper', 1], ['Online', 2], ['Mixed', 3]]);
+  });
+
+  test('a tie is decided on the score, however it is made up', () => {
+    const ranked = rankUsers([
+      user(1, 'Cy', 100, 7),
+      user(2, 'Bo', 70, 7, 30),
+      user(3, 'Al', 40, 6, 60),
+      user(4, 'Di', 99, 7),
+    ]);
+    // Bo and Cy are level on score and days; Al has the same score from fewer days.
+    assert.deepEqual(ranked.map((entry) => [entry.name, entry.rank]), [['Bo', 1], ['Cy', 1], ['Al', 3], ['Di', 4]]);
   });
 
   test('everyone on zero shares first place', () => {
@@ -108,7 +138,7 @@ describe('leaderboard order and ranks', () => {
   test('keeps the other fields and does not reorder the input', () => {
     const input = [{ ...user(1, 'B', 1, 1), goal: 'x' }, { ...user(2, 'A', 2, 1), goal: 'y' }];
     const ranked = rankUsers(input);
-    assert.deepEqual(ranked[0], { id: 2, name: 'A', points: 2, days: 1, goal: 'y', rank: 1 });
+    assert.deepEqual(ranked[0], { id: 2, name: 'A', points: 2, days: 1, bonus_points: 0, goal: 'y', rank: 1 });
     assert.equal(input[0].name, 'B');
     assert.deepEqual(rankUsers([]), []);
   });

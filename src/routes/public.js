@@ -3,7 +3,7 @@
 import { notFound, ok } from '../http.js';
 import { buildChallenge, buildFeed, buildLeaderboard, buildStats, daysByDate, publicProfile, streakContext } from '../lib/views.js';
 import { parseSettings, publicSettings, settingsQuery } from '../settings.js';
-import { activeActivitiesQuery, allUsersQuery, recentCheckinsQuery, userCheckinsQuery, userWithRankQuery } from '../store.js';
+import { activeActivitiesQuery, publicUserQuery, publicUsersQuery, recentCheckinsQuery, userCheckinsQuery } from '../store.js';
 
 const RECENT_CHECKINS = 20;
 
@@ -13,7 +13,7 @@ export async function getState(ctx) {
   const [settingsResult, activitiesResult, usersResult, recentResult] = await ctx.db.batch([
     settingsQuery(ctx.db),
     activeActivitiesQuery(ctx.db),
-    allUsersQuery(ctx.db),
+    publicUsersQuery(ctx.db),
     recentCheckinsQuery(ctx.db, RECENT_CHECKINS),
   ]);
   const settings = parseSettings(settingsResult.results);
@@ -36,7 +36,7 @@ export async function getState(ctx) {
 export async function getProfile(ctx, { id }) {
   const [settingsResult, userResult, checkins] = await ctx.db.batch([
     settingsQuery(ctx.db),
-    userWithRankQuery(ctx.db, id),
+    publicUserQuery(ctx.db, id),
     userCheckinsQuery(ctx.db, id),
   ]);
   const user = userResult.results[0];

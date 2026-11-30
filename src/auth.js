@@ -1,6 +1,6 @@
 // Sessions, rate limits, PIN checks with lockout, and the organizer password.
 
-import { hashToken, randomToken, stringsMatch, verifySecret } from './crypto.js';
+import { hashSecret, hashToken, randomToken, stringsMatch, verifySecret } from './crypto.js';
 import { HttpError, buildCookie, invalidCredentials, readCookie, unauthenticated } from './http.js';
 import { sessionUserQuery } from './store.js';
 
@@ -14,11 +14,12 @@ const RATE_LIMITS = {
   join: { max: 10, windowSeconds: 3600 },
   login: { max: 30, windowSeconds: 15 * 60 },
   admin_login: { max: 10, windowSeconds: 15 * 60 },
+  uploads: { max: 20, windowSeconds: 3600 },
 };
 
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MINUTES = 15;
-const WRONG_PIN_MESSAGE = "That name and PIN don't match. Check both and try again.";
+const WRONG_PIN_MESSAGE = "That email and PIN don't match. Check both and try again.";
 
 function minutesText(count) {
   return count === 1 ? '1 minute' : `${count} minutes`;
@@ -126,6 +127,11 @@ function lockedError(lockedUntil, nowMs) {
   );
 }
 
+/** Hashes a PIN or password for storage, mixing in the server-side pepper. */
+export function hashForStorage(ctx, secret) {
+  return hashSecret(secret, ctx.pepper);
+}
+
 /**
  * Checks a PIN against an account (`{ id, pin_hash, pin_salt, locked_until }`).
  * Throws `locked` while the account is locked, and `invalid_credentials` on a wrong PIN;
@@ -136,7 +142,7 @@ export async function assertPin(ctx, account, pin, wrongPinMessage = WRONG_PIN_M
   if (account.locked_until !== null && account.locked_until > ctx.nowIso) {
     throw lockedError(account.locked_until, ctx.now);
   }
-  if (await verifySecret(pin, account.pin_salt, account.pin_hash)) return;
+  if (await verifySecret(pin, account.pin_salt, account.pin_hash, ctx.pepper)) return;
 
   const lockUntil = new Date(ctx.now + LOCK_MINUTES * 60_000).toISOString();
   const updated = await ctx.db
@@ -155,14 +161,14 @@ export async function assertPin(ctx, account, pin, wrongPinMessage = WRONG_PIN_M
   throw invalidCredentials(wrongPinMessage);
 }
 
-/** The error for a sign-in that names nobody: indistinguishable from a wrong PIN. */
-export function unknownNameError() {
+/**
+ * The error for a sign-in that names an email nobody registered: the very same answer
+ * as a wrong PIN. The PIN is hashed anyway so the reply takes as long as a real check
+ * and its timing does not reveal which emails have an account.
+ */
+export async function unknownEmailError(ctx, pin) {
+  await hashSecret(pin, ctx.pepper);
   return invalidCredentials(WRONG_PIN_MESSAGE);
-}
-
-/** Statement that clears the failed-PIN counter and any lock on an account. */
-export function clearLockStatement(db, userId) {
-  return db.prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?').bind(userId);
 }
 
 export function adminPasswordSource(settings) {
@@ -186,6 +192,6 @@ export function assertAdminConfigured(ctx, settings) {
  */
 export async function isAdminPassword(ctx, settings, password) {
   const stored = settings.admin_password_hash;
-  if (stored) return verifySecret(password, stored.salt, stored.hash);
+  if (stored) return verifySecret(password, stored.salt, stored.hash, ctx.pepper);
   return stringsMatch(password, ctx.env.ADMIN_PASSWORD);
 }

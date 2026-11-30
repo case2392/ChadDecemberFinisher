@@ -1,17 +1,18 @@
 // Validation and tidying of everything people type. Each failure is a ValidationError
 // naming the field and explaining the problem in words that can be shown to the user.
 
-import { canonicalTimeZone, diffDays, isValidDate } from './dates.js';
+import { canonicalTimeZone, diffDays, isValidDate, isValidTime } from './dates.js';
 import { TIERS } from './scoring.js';
 
-export const MAX_CHALLENGE_DAYS = 62;
-export const MIN_ADMIN_PASSWORD_LENGTH = 10;
+const MAX_CHALLENGE_DAYS = 62;
+const MIN_ADMIN_PASSWORD_LENGTH = 10;
+export const MAX_BONUS_POINTS = 100_000;
 
 const MAX_ADMIN_PASSWORD_LENGTH = 200;
 const MAX_IDS_PER_LIST = 500;
 const CONTROL_CHARACTER = /\p{Cc}/u;
 // Zero-width and text-direction marks: invisible, so they could make two names look identical.
-const INVISIBLE_MARKS = /[​‎‏‪-‮⁠-⁩﻿]/gu;
+const INVISIBLE_MARKS = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/gu;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class ValidationError extends Error {
@@ -26,9 +27,14 @@ function characterCount(text) {
   return [...text].length;
 }
 
+/** Unicode-normalised text without invisible marks, so look-alike spellings compare equal. */
+export function normaliseText(text) {
+  return text.normalize('NFC').replace(INVISIBLE_MARKS, '');
+}
+
 function requireText(field, label, value) {
   if (typeof value !== 'string') throw new ValidationError(field, `${label} must be text.`);
-  return value.normalize('NFC').replace(INVISIBLE_MARKS, '');
+  return normaliseText(value);
 }
 
 function rejectControlCharacters(field, label, text) {
@@ -85,7 +91,7 @@ export function cleanName(value, field = 'name') {
   return name;
 }
 
-/** The form of a name used for sign-in and uniqueness: "Sam Lee" and "sam lee" are the same person. */
+/** The form of a name used for uniqueness: "Sam Lee" and "sam lee" are the same person. */
 export function nameKey(name) {
   return name.toLowerCase();
 }
@@ -108,16 +114,33 @@ export function cleanGoal(value, field = 'goal') {
   return goal;
 }
 
-/** Returns the email, or null when it was left blank. */
+/** Every participant has an email: it is what they sign in with. */
 export function cleanEmail(value, field = 'email') {
-  if (value === undefined || value === null) return null;
+  if (value === undefined || value === null) throw new ValidationError(field, 'Enter your email address.');
   const email = singleLine(field, 'Email', value);
-  if (email === '') return null;
+  if (email === '') throw new ValidationError(field, 'Enter your email address.');
   requireMaxLength(field, 'Email', email, 120);
   if (!EMAIL_SHAPE.test(email)) {
-    throw new ValidationError(field, "That email address doesn't look right. Check it, or leave it blank.");
+    throw new ValidationError(field, "That email address doesn't look right. Check it and try again.");
   }
   return email;
+}
+
+/** The form of an email used for sign-in and uniqueness: capital letters make no difference. */
+export function emailKey(email) {
+  return email.toLowerCase();
+}
+
+/** Points the organizer credits by hand for a tracker that was uploaded instead of logged online. */
+export function cleanBonusPoints(value, field = 'bonus_points') {
+  return wholeNumber(field, 'Points from an uploaded tracker', value, 0, MAX_BONUS_POINTS);
+}
+
+export function cleanBonusNote(value, field = 'bonus_note') {
+  if (value === undefined || value === null) return '';
+  const note = singleLine(field, 'Note', value);
+  requireMaxLength(field, 'Note', note, 140);
+  return note;
 }
 
 export function cleanJoinCode(value, field = 'join_code') {
@@ -183,9 +206,9 @@ export function cleanAdminPassword(value, field = 'new_password') {
 const TEXT_SETTINGS = {
   title: { label: 'Title', min: 1, max: 60 },
   subtitle: { label: 'Subtitle', max: 40 },
-  host_name: { label: 'Host name', max: 40 },
+  eyebrow: { label: 'The line above the title', max: 60 },
   tagline: { label: 'Tagline', max: 140 },
-  why_text: { label: 'Intro text', max: 2000, multiline: true },
+  why_text: { label: '"Why we do this"', max: 2000, multiline: true },
   join_code: { label: 'Join code', max: 40 },
   announcement: { label: 'Announcement', max: 280 },
 };
@@ -205,6 +228,13 @@ function cleanDateSetting(key, label, value) {
   return value;
 }
 
+function cleanKickoffTime(value) {
+  if (!isValidTime(value)) {
+    throw new ValidationError('kickoff_time', 'Kickoff time must be a 24-hour time written as HH:MM, for example 15:00.');
+  }
+  return value;
+}
+
 function cleanTimeZoneSetting(value) {
   const zone = canonicalTimeZone(value);
   if (!zone) {
@@ -218,6 +248,7 @@ function cleanSetting(key, value) {
   switch (key) {
     case 'start_date': return cleanDateSetting(key, 'Start date', value);
     case 'end_date': return cleanDateSetting(key, 'End date', value);
+    case 'kickoff_time': return cleanKickoffTime(value);
     case 'timezone': return cleanTimeZoneSetting(value);
     case 'grace_days': return wholeNumber(key, 'Grace days', value, 0, 7);
     case 'max_participants': return wholeNumber(key, 'Maximum participants', value, 1, 2000);

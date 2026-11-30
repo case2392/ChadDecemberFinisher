@@ -2,7 +2,8 @@
 // database or the clock; callers pass in what they loaded.
 
 import { computePhase, dateInZone, isChallengeDay } from './dates.js';
-import { buildScoring, currentStreak, rankUsers, streakAnchor } from './scoring.js';
+import { buildScoring, currentStreak, rankUsers, scoreOf, streakAnchor } from './scoring.js';
+import { MAX_TOTAL_UPLOAD_BYTES } from './uploads.js';
 
 const FEED_LENGTH = 20;
 
@@ -30,23 +31,21 @@ export function buildStats(users, today) {
   };
 }
 
-function standing(user, anchor) {
-  return {
-    points: user.points,
-    days: user.days,
-    streak: currentStreak(user, anchor),
-    best_streak: user.best_streak,
-  };
-}
-
-/** Ranked public leaderboard rows. Deliberately built field by field: no email, no PIN material. */
+/**
+ * Ranked public leaderboard rows. Deliberately built field by field: no email, no PIN
+ * material. `points` is the score (check-in points plus bonus), as everywhere in the API.
+ */
 export function buildLeaderboard(users, { phase, anchor }) {
   return rankUsers(users).map((user) => ({
     rank: user.rank,
     id: user.id,
     name: user.name,
     goal: user.goal,
-    ...standing(user, anchor),
+    points: scoreOf(user),
+    bonus_points: user.bonus_points,
+    days: user.days,
+    streak: currentStreak(user, anchor),
+    best_streak: user.best_streak,
     logged_today: user.last_date === phase.today,
     joined_at: user.created_at,
   }));
@@ -57,7 +56,11 @@ export function publicProfile(user, { anchor }) {
     id: user.id,
     name: user.name,
     goal: user.goal,
-    ...standing(user, anchor),
+    points: scoreOf(user),
+    bonus_points: user.bonus_points,
+    days: user.days,
+    streak: currentStreak(user, anchor),
+    best_streak: user.best_streak,
     rank: user.rank,
     joined_at: user.created_at,
   };
@@ -71,7 +74,12 @@ export function ownProfile(user, { anchor }) {
     email: user.email,
     goal: user.goal,
     joined_at: user.created_at,
-    ...standing(user, anchor),
+    points: scoreOf(user),
+    bonus_points: user.bonus_points,
+    bonus_note: user.bonus_note,
+    days: user.days,
+    streak: currentStreak(user, anchor),
+    best_streak: user.best_streak,
     rank: user.rank,
   };
 }
@@ -82,12 +90,18 @@ export function adminProfile(user, { anchor }, nowIso) {
     name: user.name,
     email: user.email,
     goal: user.goal,
-    ...standing(user, anchor),
+    points: scoreOf(user),
+    bonus_points: user.bonus_points,
+    bonus_note: user.bonus_note,
+    days: user.days,
+    streak: currentStreak(user, anchor),
+    best_streak: user.best_streak,
     rank: user.rank,
     last_date: user.last_date,
     joined_at: user.created_at,
     last_active_at: user.last_active_at,
     locked: isLocked(user, nowIso),
+    upload_count: user.upload_count,
   };
 }
 
@@ -121,6 +135,29 @@ export function daysByDate(rows, settings) {
     byDate[row.date] = { points: row.points, daily: row.daily_count, extras: row.extra_count };
   }
   return byDate;
+}
+
+/** `uploads` of /api/me: a participant's own files, in the order given (newest first). */
+export function uploadList(rows) {
+  return rows.map((row) => ({ id: row.id, filename: row.filename, size: row.size, created_at: row.created_at }));
+}
+
+/** `uploads` and `storage` of the admin overview. */
+export function adminUploads(rows) {
+  return {
+    uploads: rows.map((row) => ({
+      id: row.id,
+      user_id: row.user_id,
+      user_name: row.user_name,
+      filename: row.filename,
+      size: row.size,
+      created_at: row.created_at,
+    })),
+    storage: {
+      upload_bytes: rows.reduce((sum, row) => sum + row.size, 0),
+      upload_limit_bytes: MAX_TOTAL_UPLOAD_BYTES,
+    },
+  };
 }
 
 function checkinFeedItem(row, name, activeDailyIds) {

@@ -24,12 +24,15 @@ export const SCHEMA_STATEMENTS = [
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      name TEXT NOT NULL,
      name_key TEXT NOT NULL UNIQUE,
-     email TEXT,
+     email TEXT NOT NULL,
+     email_key TEXT NOT NULL UNIQUE,
      goal TEXT NOT NULL DEFAULT '',
      pin_hash TEXT NOT NULL,
      pin_salt TEXT NOT NULL,
      failed_logins INTEGER NOT NULL DEFAULT 0,
      locked_until TEXT,
+     bonus_points INTEGER NOT NULL DEFAULT 0,
+     bonus_note TEXT NOT NULL DEFAULT '',
      points INTEGER NOT NULL DEFAULT 0,
      days INTEGER NOT NULL DEFAULT 0,
      total_acts INTEGER NOT NULL DEFAULT 0,
@@ -64,6 +67,20 @@ export const SCHEMA_STATEMENTS = [
      window_start INTEGER NOT NULL,
      count INTEGER NOT NULL,
      PRIMARY KEY (bucket, key)
+   )`,
+  `CREATE TABLE IF NOT EXISTS uploads (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     user_id INTEGER NOT NULL,
+     filename TEXT NOT NULL,
+     size INTEGER NOT NULL,
+     created_at TEXT NOT NULL
+   )`,
+  'CREATE INDEX IF NOT EXISTS uploads_user_id ON uploads (user_id)',
+  `CREATE TABLE IF NOT EXISTS upload_chunks (
+     upload_id INTEGER NOT NULL,
+     seq INTEGER NOT NULL,
+     data BLOB NOT NULL,
+     PRIMARY KEY (upload_id, seq)
    )`,
 ];
 

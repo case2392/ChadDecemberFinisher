@@ -1,34 +1,45 @@
 // The organizer's panel: sign-in, the overview, and every change an organizer can make.
 
 import {
-  adminPasswordSource, assertAdminConfigured, endSession, enforceRateLimit, expiredCookie, isAdminPassword,
-  prepareSession,
+  adminPasswordSource, assertAdminConfigured, endSession, enforceRateLimit, expiredCookie, hashForStorage,
+  isAdminPassword, prepareSession,
 } from '../auth.js';
 import { assertAdminMayEdit, saveCheckin } from '../checkins.js';
-import { hashSecret } from '../crypto.js';
+import { DEFAULT_POINTS } from '../defaults.js';
 import { HttpError, badRequest, conflict, invalidCredentials, notFound, ok, readJsonObject } from '../http.js';
 import { parseActivityIds } from '../lib/checkin.js';
 import { computePhase, isValidDate } from '../lib/dates.js';
-import { DEFAULT_POINTS, rankUsers } from '../lib/scoring.js';
+import { rankUsers } from '../lib/scoring.js';
 import {
-  cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBoolean, cleanEmail, cleanGoal, cleanName,
-  cleanPin, cleanSettingsPatch, cleanTier, nameKey, parseIdList, requireKnownFields,
+  cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBonusNote, cleanBonusPoints, cleanBoolean,
+  cleanEmail, cleanGoal, cleanName, cleanPin, cleanSettingsPatch, cleanTier, emailKey, nameKey, parseIdList,
+  requireKnownFields,
 } from '../lib/validate.js';
-import { adminProfile, buildChallenge, buildStats, checkinsByDate, streakContext } from '../lib/views.js';
+import {
+  adminProfile, adminUploads, buildChallenge, buildStats, checkinsByDate, streakContext, uploadList,
+} from '../lib/views.js';
 import { adminSettings, parseSettings, saveSettingsStatement, settingsQuery } from '../settings.js';
 import {
-  allActivitiesQuery, allUsersQuery, isNameTakenError, refreshAggregatesStatement, rescoreAllCheckinsStatement,
-  timesLoggedQuery, updateUserStatement, userCheckinsQuery, userWithRankQuery,
+  allActivitiesQuery, allUploadsQuery, allUsersQuery, refreshAggregatesStatement, rescoreAllCheckinsStatement,
+  takenField, timesLoggedQuery, updateUserStatement, userCheckinsQuery, userUploadsQuery, userWithRankQuery,
 } from '../store.js';
+import {
+  deleteAllUploadsStatements, deleteUploadStatements, deleteUserUploadsStatements, downloadResponse,
+} from '../uploads.js';
 
 const MAX_ACTIVITIES_PER_TIER = 100;
 const DAY_SECONDS = 86_400;
 
+const TAKEN_ERRORS = {
+  name: () => new HttpError(409, 'name_taken', 'Another participant already has that name.', { field: 'name' }),
+  email: () => new HttpError(409, 'email_taken', 'Another participant already uses that email.', { field: 'email' }),
+};
+
 function overviewQueries(db) {
-  return [settingsQuery(db), allActivitiesQuery(db), allUsersQuery(db), timesLoggedQuery(db)];
+  return [settingsQuery(db), allActivitiesQuery(db), allUsersQuery(db), timesLoggedQuery(db), allUploadsQuery(db)];
 }
 
-function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, timesResult]) {
+function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, timesResult, uploadsResult]) {
   const settings = parseSettings(settingsResult.results);
   const activities = activitiesResult.results;
   const users = usersResult.results;
@@ -50,6 +61,7 @@ function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, time
       times_logged: timesLogged.get(activity.id) ?? 0,
     })),
     users: rankUsers(users).map((user) => adminProfile(user, challenge, ctx.nowIso)),
+    ...adminUploads(uploadsResult.results),
   };
 }
 
@@ -139,7 +151,7 @@ export async function createActivity(ctx) {
   if (writeResults[0].meta.changes === 0) {
     throw conflict(`A tier can hold at most ${MAX_ACTIVITIES_PER_TIER} activities. Delete one you no longer need first.`);
   }
-  return ok(overview, { status: 201 });
+  return ok(overview);
 }
 
 function activityChanges(body) {
@@ -222,31 +234,38 @@ export async function putActivityOrder(ctx) {
   return ok((await writeThenOverview(ctx, [reorder])).overview);
 }
 
-async function userChanges(body) {
-  requireKnownFields(body, ['name', 'email', 'goal', 'new_pin', 'unlock']);
+const USER_FIELDS = ['name', 'email', 'goal', 'new_pin', 'unlock', 'bonus_points', 'bonus_note'];
+
+async function userChanges(ctx, body) {
+  requireKnownFields(body, USER_FIELDS);
   const changes = {};
   if ('name' in body) {
     changes.name = cleanName(body.name);
     changes.name_key = nameKey(changes.name);
   }
-  if ('email' in body) changes.email = cleanEmail(body.email);
+  if ('email' in body) {
+    changes.email = cleanEmail(body.email);
+    changes.email_key = emailKey(changes.email);
+  }
   if ('goal' in body) changes.goal = cleanGoal(body.goal);
+  if ('bonus_points' in body) changes.bonus_points = cleanBonusPoints(body.bonus_points);
+  if ('bonus_note' in body) changes.bonus_note = cleanBonusNote(body.bonus_note);
   const unlock = 'unlock' in body && cleanBoolean(body.unlock, 'unlock', 'Unlock');
   if ('new_pin' in body) {
-    const { salt, hash } = await hashSecret(cleanPin(body.new_pin, 'new_pin', 'new PIN'));
+    const { salt, hash } = await hashForStorage(ctx, cleanPin(body.new_pin, 'new_pin', 'new PIN'));
     Object.assign(changes, { pin_hash: hash, pin_salt: salt });
   }
   // A fresh PIN is no use on a locked account, so resetting it unlocks too.
   if (unlock || 'new_pin' in body) Object.assign(changes, { failed_logins: 0, locked_until: null });
   if (Object.keys(changes).length === 0) {
-    throw badRequest('Nothing to change. Send at least one of: name, email, goal, new_pin, unlock.');
+    throw badRequest(`Nothing to change. Send at least one of: ${USER_FIELDS.join(', ')}.`);
   }
   return changes;
 }
 
 export async function patchUser(ctx, { id }) {
   const body = await readJsonObject(ctx.request);
-  const writes = [updateUserStatement(ctx.db, id, await userChanges(body))];
+  const writes = [updateUserStatement(ctx.db, id, await userChanges(ctx, body))];
   if ('new_pin' in body) {
     // Whoever held the old PIN is signed out everywhere.
     writes.push(ctx.db.prepare("DELETE FROM sessions WHERE user_id = ? AND kind = 'user'").bind(id));
@@ -255,9 +274,8 @@ export async function patchUser(ctx, { id }) {
   try {
     outcome = await writeThenOverview(ctx, writes);
   } catch (error) {
-    if (isNameTakenError(error)) {
-      throw new HttpError(409, 'name_taken', 'Another participant already has that name.', { field: 'name' });
-    }
+    const taken = takenField(error);
+    if (taken) throw TAKEN_ERRORS[taken]();
     throw error;
   }
   if (outcome.writeResults[0].meta.changes === 0) throw notFound("We couldn't find that participant.");
@@ -269,6 +287,7 @@ export async function deleteUser(ctx, { id }) {
     ctx.db.prepare('DELETE FROM users WHERE id = ?').bind(id),
     ctx.db.prepare('DELETE FROM checkins WHERE user_id = ?').bind(id),
     ctx.db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
+    ...deleteUserUploadsStatements(ctx.db, id),
   ]);
   if (writeResults[0].meta.changes === 0) throw notFound("We couldn't find that participant.");
   return ok(overview);
@@ -282,14 +301,18 @@ function userCheckinsBody(ctx, user, checkinRows, settings) {
 }
 
 export async function getUserCheckins(ctx, { id }) {
-  const [settingsResult, userResult, checkins] = await ctx.db.batch([
+  const [settingsResult, userResult, checkins, uploads] = await ctx.db.batch([
     settingsQuery(ctx.db),
     userWithRankQuery(ctx.db, id),
     userCheckinsQuery(ctx.db, id),
+    userUploadsQuery(ctx.db, id),
   ]);
   const user = userResult.results[0];
   if (!user) throw notFound("We couldn't find that participant.");
-  return ok(userCheckinsBody(ctx, user, checkins.results, parseSettings(settingsResult.results)));
+  return ok({
+    ...userCheckinsBody(ctx, user, checkins.results, parseSettings(settingsResult.results)),
+    uploads: uploadList(uploads.results),
+  });
 }
 
 export async function putUserCheckin(ctx, { id, date }) {
@@ -321,33 +344,59 @@ export async function recompute(ctx) {
   return ok((await writeThenOverview(ctx, writes)).overview);
 }
 
-const RESET_STATEMENTS = {
-  checkins: [
-    'DELETE FROM checkins',
-    'UPDATE users SET points = 0, days = 0, total_acts = 0, last_date = NULL, run_len = 0, best_streak = 0',
-  ],
-  participants: ['DELETE FROM checkins', 'DELETE FROM users', "DELETE FROM sessions WHERE kind = 'user'"],
-};
+/** What each reset removes. Clearing check-ins also clears hand-entered bonus points; uploaded files stay. */
+function resetStatements(db, scope) {
+  if (scope === 'checkins') {
+    return [
+      db.prepare('DELETE FROM checkins'),
+      db.prepare(
+        `UPDATE users SET points = 0, days = 0, total_acts = 0, last_date = NULL, run_len = 0, best_streak = 0,
+                          bonus_points = 0, bonus_note = ''`,
+      ),
+    ];
+  }
+  return [
+    db.prepare('DELETE FROM checkins'),
+    db.prepare('DELETE FROM users'),
+    db.prepare("DELETE FROM sessions WHERE kind = 'user'"),
+    ...deleteAllUploadsStatements(db),
+  ];
+}
 
 export async function reset(ctx) {
   const body = await readJsonObject(ctx.request);
   requireKnownFields(body, ['scope', 'confirm']);
-  if (!Object.hasOwn(RESET_STATEMENTS, body.scope)) {
+  if (body.scope !== 'checkins' && body.scope !== 'participants') {
     throw badRequest('Choose what to reset: "checkins" or "participants".', 'scope');
   }
   if (body.confirm !== 'RESET') throw badRequest('Type RESET to confirm.', 'confirm');
-  const writes = RESET_STATEMENTS[body.scope].map((sql) => ctx.db.prepare(sql));
-  return ok((await writeThenOverview(ctx, writes)).overview);
+  return ok((await writeThenOverview(ctx, resetStatements(ctx.db, body.scope))).overview);
 }
 
 export async function putPassword(ctx) {
   const body = await readJsonObject(ctx.request);
   requireKnownFields(body, ['new_password']);
-  const { salt, hash } = await hashSecret(cleanAdminPassword(body.new_password));
+  const { salt, hash } = await hashForStorage(ctx, cleanAdminPassword(body.new_password));
   const { overview } = await writeThenOverview(ctx, [
     saveSettingsStatement(ctx.db, { admin_password_hash: { salt, hash } }),
     // Anyone else signed in with the old password is signed out; this session stays.
     ctx.db.prepare("DELETE FROM sessions WHERE kind = 'admin' AND token_hash <> ?").bind(ctx.adminTokenHash),
   ]);
+  return ok(overview);
+}
+
+export async function downloadUpload(ctx, { id }) {
+  const upload = await ctx.db
+    .prepare('SELECT id, filename, size FROM uploads WHERE id = ? AND size > 0')
+    .bind(id)
+    .first();
+  if (!upload) throw notFound("We couldn't find that file.");
+  return downloadResponse(ctx.db, upload);
+}
+
+export async function deleteUploadAsAdmin(ctx, { id }) {
+  const removal = deleteUploadStatements(ctx.db, id);
+  const { writeResults, overview } = await writeThenOverview(ctx, removal);
+  if (writeResults.at(-1).meta.changes === 0) throw notFound("We couldn't find that file.");
   return ok(overview);
 }

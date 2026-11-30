@@ -30,11 +30,12 @@ export function publicSettings(settings) {
   return {
     title: settings.title,
     subtitle: settings.subtitle,
-    host_name: settings.host_name,
+    eyebrow: settings.eyebrow,
     tagline: settings.tagline,
     why_text: settings.why_text,
     start_date: settings.start_date,
     end_date: settings.end_date,
+    kickoff_time: settings.kickoff_time,
     timezone: settings.timezone,
     grace_days: settings.grace_days,
     registration_open: settings.registration_open,

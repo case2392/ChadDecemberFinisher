@@ -2,7 +2,7 @@
 
 import { HttpError, conflict, notFound } from './http.js';
 import { resolveCheckin } from './lib/checkin.js';
-import { addDays, describeDate, isAdminEditable, isChallengeDay, weekIndexOf } from './lib/dates.js';
+import { addDays, describeDate, describeKickoff, isAdminEditable, isChallengeDay, weekIndexOf } from './lib/dates.js';
 import { STORE_CHECKIN_SQL } from './lib/sql.js';
 import { allActivitiesQuery, refreshAggregatesStatement, userCheckinsQuery, userWithRankQuery } from './store.js';
 
@@ -10,7 +10,7 @@ const MAX_SAVE_ATTEMPTS = 3;
 
 const closed = (message) => new HttpError(403, 'closed', message);
 const notStarted = (settings) =>
-  new HttpError(403, 'not_started', `The challenge hasn't started yet. Check-ins open on ${describeDate(settings.start_date)}.`);
+  new HttpError(403, 'not_started', `The challenge hasn't started yet. Check-ins open ${describeKickoff(settings)}.`);
 
 function graceDescription(graceDays) {
   if (graceDays === 0) return 'You can only log today.';
@@ -32,7 +32,7 @@ export function assertParticipantMayEdit(date, settings, phase) {
   throw closed(`${describeDate(date)} is closed. ${graceDescription(settings.grace_days)}`);
 }
 
-/** Throws unless an organizer may correct `date`: any challenge day up to today. */
+/** Throws unless an organizer may correct `date`: any challenge day up to today, once the challenge has kicked off. */
 export function assertAdminMayEdit(date, settings, phase) {
   if (phase.status === 'before') throw notStarted(settings);
   if (!isAdminEditable(date, settings, phase.today)) {
@@ -41,7 +41,7 @@ export function assertAdminMayEdit(date, settings, phase) {
 }
 
 /** The activities and existing check-ins a save is decided against. */
-export async function loadCheckinSnapshot(db, userId) {
+async function loadCheckinSnapshot(db, userId) {
   const [activities, checkins] = await db.batch([allActivitiesQuery(db), userCheckinsQuery(db, userId)]);
   return { activities: activities.results, checkinRows: checkins.results };
 }
