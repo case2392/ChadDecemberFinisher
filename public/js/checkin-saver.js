@@ -12,17 +12,21 @@ const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
 /**
  * `save(date, ids, { keepalive })` sends one day and resolves to the server's answer
  * (`{ saved: { activities, ignored } }`); it rejects with an ApiError.
- * `onChange()` fires whenever a status or a set changes.
  * `onIgnored(date, ignored)` reports ids the server refused to count.
  * `onRefused(date, error)` reports a save the server will never accept (day closed, signed out).
  * `onSettled()` fires when everything has been saved.
  */
-export function createCheckinSaver({ save, onChange, onIgnored, onRefused, onSettled }) {
+export function createCheckinSaver({ save, onIgnored, onRefused, onSettled }) {
   const days = new Map();
+  const listeners = new Set();
   let debounceTimer = null;
   let retryTimer = null;
   let failures = 0;
   let saving = false;
+
+  function changed() {
+    for (const listener of [...listeners]) listener();
+  }
 
   function entryFor(date, serverIds = []) {
     let entry = days.get(date);
@@ -82,7 +86,7 @@ export function createCheckinSaver({ save, onChange, onIgnored, onRefused, onSet
         const [date, entry] = next;
         const sentVersion = entry.version;
         entry.failed = false;
-        onChange();
+        changed();
         try {
           const body = await save(date, [...entry.desired].sort((a, b) => a - b), { keepalive });
           failures = 0;
@@ -95,7 +99,7 @@ export function createCheckinSaver({ save, onChange, onIgnored, onRefused, onSet
       }
     } finally {
       saving = false;
-      onChange();
+      changed();
     }
     if (reachedServer && !nextDirty()) onSettled();
   }
@@ -106,6 +110,12 @@ export function createCheckinSaver({ save, onChange, onIgnored, onRefused, onSet
   }
 
   return {
+    /** Calls `listener` whenever a ticked set or a save status changes. Returns the unsubscribe function. */
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
     /** The ids ticked for `date`: local taps when there are any, else what the server has. */
     ids(date, serverIds) {
       return entryFor(date, serverIds).desired;
@@ -116,7 +126,7 @@ export function createCheckinSaver({ save, onChange, onIgnored, onRefused, onSet
       const entry = entryFor(date);
       entry.desired = new Set(ids);
       entry.version += 1;
-      onChange();
+      changed();
       scheduleFlush();
     },
 

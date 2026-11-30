@@ -1,0 +1,308 @@
+// The Leaderboard view: the hero with the elapsed ticker, "Why we do this" for
+// visitors, the podium and ranked list, and the recent-activity feed. It is the first
+// thing anyone sees when the link is shared, and it refreshes itself in place.
+
+import { el, fill, icon, initialOf, scrollToElement } from '../dom.js';
+import {
+  dateOfInstant, dateRange, formatNumber, formatTally, kickoffSentence, plural, shortDate, timeAgo,
+} from '../format.js';
+import { buildLockup, fitLockup } from '../lockup.js';
+import { now, store } from '../store.js';
+import { createTicker } from '../ticker.js';
+import { whySection } from '../why.js';
+
+const TOOLS_MIN_PARTICIPANTS = 8;
+const FEED_PREVIEW_LENGTH = 8;
+const PODIUM_SIZE = 3;
+const LONG_SCORE_DIGITS = 4;
+
+const POD_CLASSES = ['pod pod-1', 'pod pod-2', 'pod pod-3'];
+
+function youTag() {
+  return el('em', { class: 'you' }, 'You');
+}
+
+function streakBits(person) {
+  if (person.days === 0) return ['No days logged yet'];
+  const bits = [plural(person.days, 'day')];
+  if (person.streak > 0) {
+    bits.push(' ', el('span', { class: 'sep', 'aria-hidden': 'true' }, '·'), ' ', icon('flame', 'flame'), String(person.streak));
+  }
+  return bits;
+}
+
+function rowLabel(person, isYou) {
+  const parts = [
+    `Rank ${person.rank}`,
+    isYou ? `${person.name} (you)` : person.name,
+    plural(person.points, 'point'),
+    `${plural(person.days, 'day')} logged`,
+  ];
+  if (person.streak > 0) parts.push(`${person.streak}-day streak`);
+  if (person.logged_today) parts.push('logged today');
+  return `${parts.join(', ')}. Open profile.`;
+}
+
+export function createBoardView({ openProfile }) {
+  const ticker = createTicker();
+  const identity = el('div', {});
+  const heroSub = el('p', { class: 'hero-sub' });
+  const stats = el('dl', { class: 'stats stats-3' });
+  const cta = el('div', { class: 'cta' });
+  const hero = el('header', { class: 'hero' }, identity, heroSub, ticker.el, stats, cta);
+  const whySlot = el('div', {});
+
+  const search = el('input', { type: 'search', placeholder: 'Find a name…', 'aria-label': 'Find a name', autocomplete: 'off', enterkeyhint: 'search' });
+  const jump = el('button', { class: 'btn btn-ghost btn-jump', type: 'button' }, 'Jump to me', icon('down'));
+  const tools = el('div', { class: 'board-tools' }, el('label', { class: 'search' }, icon('search'), search), jump);
+  const boardMeta = el('span', { class: 'sec-meta' });
+  const podiumSlot = el('div', {});
+  const listSlot = el('div', {});
+  const board = el('section', { class: 'board', id: 'leaderboard', tabindex: '-1', 'aria-label': 'Leaderboard' },
+    el('div', { class: 'sec-head sec-head-row' }, el('h2', {}, 'Leaderboard'), boardMeta),
+    podiumSlot, tools, listSlot);
+  const feedSlot = el('div', {});
+
+  const root = el('div', { class: 'view view-board' },
+    el('div', { class: 'col-hero' }, hero, whySlot),
+    el('div', { class: 'col-board' }, board, feedSlot));
+
+  let identityKey = '';
+  let whyKey = null;
+  let lockup = null;
+  let feedExpanded = false;
+  const resizeWatcher = new ResizeObserver(() => lockup && fitLockup(lockup));
+  resizeWatcher.observe(hero);
+  document.fonts.ready.then(() => lockup && fitLockup(lockup));
+
+  // ---------------------------------------------------------------- hero
+
+  function renderIdentity({ settings }) {
+    const key = JSON.stringify([settings.eyebrow, settings.title, settings.subtitle]);
+    if (key === identityKey) return;
+    identityKey = key;
+    lockup = buildLockup(settings.title, settings.subtitle);
+    fill(identity, settings.eyebrow && el('p', { class: 'eyebrow' }, el('i'), settings.eyebrow), lockup);
+    fitLockup(lockup);
+  }
+
+  function renderHeroSub({ settings }) {
+    const range = dateRange(settings.start_date, settings.end_date);
+    fill(heroSub, range, settings.tagline && [' ', el('span', { class: 'sep', 'aria-hidden': 'true' }, '·'), ' ', el('b', {}, settings.tagline)]);
+  }
+
+  function renderStats({ stats: figures }) {
+    const stat = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, formatTally(value)));
+    fill(stats,
+      stat('Participants', figures.participants),
+      stat('Check-ins today', figures.checkins_today),
+      stat('Activities logged', figures.total_activities));
+  }
+
+  function renderCta() {
+    const signedIn = store.me !== null;
+    fill(cta,
+      el('a', { class: 'btn btn-primary', href: '#today' }, el('span', {}, signedIn ? 'Check in' : 'Join / Check in'), icon('arrow')),
+      el('div', { class: 'cta-row' },
+        el('button', { class: 'btn btn-ghost', type: 'button', onclick: showBoard }, 'Leaderboard'),
+        el('a', { class: 'btn btn-ghost', href: '#rules' }, 'Rules')));
+  }
+
+  function showBoard() {
+    scrollToElement(board);
+    board.focus({ preventScroll: true });
+  }
+
+  function renderWhy({ settings }) {
+    const key = store.me ? '' : settings.why_text;
+    if (key === whyKey) return;
+    whyKey = key;
+    fill(whySlot, key && whySection(key));
+  }
+
+  // ---------------------------------------------------------------- leaderboard
+
+  function renderMeta({ phase, stats: figures }) {
+    const count = plural(figures.participants, 'participant');
+    if (phase.status === 'before') fill(boardMeta, el('i', { class: 'dot dot-quiet' }), `${formatNumber(figures.participants)} signed up`);
+    else if (phase.status === 'after') fill(boardMeta, el('i', { class: 'dot dot-quiet' }), `Final · ${count}`);
+    else fill(boardMeta, el('i', { class: 'dot' }), `Live · ${count}`);
+  }
+
+  function podiumItem(person, position, myId) {
+    const isYou = person.id === myId;
+    const digits = String(person.points).length;
+    return el('li', { class: 'pod-slot' },
+      el('button', { class: POD_CLASSES[position], type: 'button', 'aria-label': rowLabel(person, isYou), dataset: { userId: person.id }, onclick: () => openProfile(person.id) },
+        el('span', { class: 'pod-avatar' }, initialOf(person.name), el('i', {}, person.rank)),
+        el('span', { class: 'pod-name' }, person.name),
+        isYou && youTag(),
+        el('span', { class: digits >= LONG_SCORE_DIGITS ? 'pod-block is-long' : 'pod-block' },
+          el('b', {}, formatNumber(person.points)), el('small', {}, 'pts'))));
+  }
+
+  function rankRow(person, leaderPoints, myId) {
+    const isYou = person.id === myId;
+    const share = leaderPoints > 0 ? (person.points / leaderPoints) * 100 : 0;
+    const bar = el('i');
+    bar.style.width = `${share.toFixed(1)}%`;
+    return el('li', {},
+      el('button', { class: isYou ? 'rank is-you' : 'rank', type: 'button', 'aria-label': rowLabel(person, isYou), dataset: { userId: person.id }, onclick: () => openProfile(person.id) },
+        el('span', { class: 'rank-n' }, person.rank),
+        el('span', { class: 'rank-body' },
+          el('span', { class: 'rank-name' }, el('span', {}, person.name), isYou && youTag(), person.logged_today && el('i', { class: 'dot' })),
+          el('span', { class: 'rank-meta' }, streakBits(person)),
+          el('span', { class: 'rank-bar' }, bar)),
+        el('span', { class: 'rank-pts' }, formatNumber(person.points))));
+  }
+
+  /** Before anyone has scored there is nothing to rank: the list is simply who is in. */
+  function rosterRow(person, myId, timeZone) {
+    const isYou = person.id === myId;
+    const joined = `Joined ${shortDate(dateOfInstant(person.joined_at, timeZone))}`;
+    return el('li', {},
+      el('button', { class: isYou ? 'rank is-roster is-you' : 'rank is-roster', type: 'button', 'aria-label': `${person.name}, ${joined}. Open profile.`, dataset: { userId: person.id }, onclick: () => openProfile(person.id) },
+        el('span', { class: 'rank-mini' }, initialOf(person.name)),
+        el('span', { class: 'rank-body' },
+          el('span', { class: 'rank-name' }, el('span', {}, person.name), isYou && youTag()),
+          el('span', { class: 'rank-meta' }, joined))));
+  }
+
+  function emptyBoard(state) {
+    const before = state.phase.status === 'before';
+    const canJoin = state.settings.registration_open && !store.me;
+    return el('div', { class: 'empty' },
+      el('p', { class: 'empty-title' }, before ? 'Be the first one in.' : 'The board is wide open.'),
+      el('p', {}, 'No one has joined yet. Add your name and it will be the first one on the leaderboard.'),
+      canJoin && el('a', { class: 'btn btn-primary', href: '#today' }, el('span', {}, 'Join the challenge'), icon('arrow')));
+  }
+
+  function rosterNote(state) {
+    if (state.phase.status === 'before') {
+      return `Check-ins open ${kickoffSentence(state)}. Here's who is in so far.`;
+    }
+    return 'No points on the board yet. The first check-ins will show up here.';
+  }
+
+  function renderBoard(state) {
+    const people = state.leaderboard;
+    const myId = store.me?.user.id ?? null;
+    const query = search.value.trim().toLowerCase();
+    const leaderPoints = people[0]?.points ?? 0;
+    const isRoster = leaderPoints === 0;
+    const showPodium = !isRoster && query === '' && people.length >= PODIUM_SIZE && people[PODIUM_SIZE - 1].points > 0;
+
+    // A refresh rebuilds the rows; whoever had keyboard focus keeps it.
+    const focusedId = board.contains(document.activeElement) ? document.activeElement.dataset.userId : undefined;
+
+    renderMeta(state);
+    tools.hidden = people.length < TOOLS_MIN_PARTICIPANTS;
+    jump.hidden = myId === null;
+
+    fill(podiumSlot, showPodium && el('ol', { class: 'podium', 'aria-label': 'Top three' },
+      people.slice(0, PODIUM_SIZE).map((person, position) => podiumItem(person, position, myId))));
+
+    if (people.length === 0) {
+      fill(listSlot, emptyBoard(state));
+      return;
+    }
+    const matching = query === '' ? people : people.filter((person) => person.name.toLowerCase().includes(query));
+    const listed = showPodium ? matching.slice(PODIUM_SIZE) : matching;
+    const rows = isRoster
+      ? listed.map((person) => rosterRow(person, myId, state.settings.timezone))
+      : listed.map((person) => rankRow(person, leaderPoints, myId));
+
+    fill(listSlot,
+      isRoster && el('p', { class: 'board-note' }, rosterNote(state)),
+      !isRoster && listed.length > 0 && el('div', { class: 'ranks-cols', 'aria-hidden': 'true' },
+        el('span', {}, 'Rank'), el('span', {}, 'Name'),
+        el('span', { class: 'key' }, el('i', { class: 'dot' }), 'Logged today'), el('span', {}, 'Pts')),
+      el('ol', { class: 'ranks' }, rows),
+      query !== '' && matching.length === 0 && el('p', { class: 'no-match', role: 'status' }, `No one called “${search.value.trim()}” has joined.`));
+    if (focusedId) board.querySelector(`[data-user-id="${focusedId}"]`)?.focus({ preventScroll: true });
+  }
+
+  function flash(node) {
+    node.classList.remove('is-flash');
+    // Reading a layout property restarts the animation when the class comes back.
+    void node.offsetWidth;
+    node.classList.add('is-flash');
+  }
+
+  function jumpToMe() {
+    if (search.value !== '') {
+      search.value = '';
+      renderBoard(store.state);
+    }
+    const mine = board.querySelector(`[data-user-id="${store.me.user.id}"]`);
+    if (!mine) return;
+    scrollToElement(mine, 'center');
+    mine.focus({ preventScroll: true });
+    if (mine.classList.contains('rank')) flash(mine);
+  }
+
+  // ---------------------------------------------------------------- feed
+
+  function feedItem(item, state) {
+    const ago = timeAgo(item.at, now(), state.settings.timezone);
+    if (item.type === 'join') {
+      return el('li', { class: 'feed-item' },
+        el('span', { class: 'feed-name' }, el('span', {}, item.name)),
+        el('span', { class: 'feed-meta' }, `Joined the challenge · ${ago}`),
+        el('span', { class: 'feed-pts is-join' }, 'New'));
+    }
+    const extras = item.extras > 0 ? ` + ${item.extras} weekly/monthly` : '';
+    const day = item.date === state.phase.today ? '' : ` for ${shortDate(item.date)}`;
+    return el('li', { class: 'feed-item' },
+      el('span', { class: 'feed-name' }, el('span', {}, item.name), item.perfect && el('em', { class: 'you tag-perfect' }, 'Perfect day')),
+      el('span', { class: 'feed-meta' }, `${item.daily} of ${item.daily_total} daily${extras}${day} · ${ago}`),
+      el('span', { class: 'feed-pts' }, `+${formatNumber(item.points)}`));
+  }
+
+  function renderFeed(state) {
+    if (state.feed.length === 0) {
+      fill(feedSlot);
+      return;
+    }
+    const shown = feedExpanded ? state.feed : state.feed.slice(0, FEED_PREVIEW_LENGTH);
+    const more = state.feed.length > shown.length && el('button', {
+      class: 'linkbtn',
+      type: 'button',
+      onclick: () => {
+        feedExpanded = true;
+        renderFeed(store.state);
+      },
+    }, `Show ${state.feed.length - shown.length} more`);
+    fill(feedSlot, el('section', { class: 'feed', 'aria-label': 'Recent activity' },
+      el('h2', { class: 'sec-head' }, 'Recent activity'),
+      el('ul', { class: 'feed-list' }, shown.map((item) => feedItem(item, state))),
+      more));
+  }
+
+  // ---------------------------------------------------------------- wiring
+
+  search.addEventListener('input', () => renderBoard(store.state));
+  jump.addEventListener('click', jumpToMe);
+
+  function update() {
+    const { state } = store;
+    root.classList.toggle('is-member', store.me !== null);
+    renderIdentity(state);
+    renderHeroSub(state);
+    ticker.update(state);
+    renderStats(state);
+    renderCta();
+    renderWhy(state);
+    renderBoard(state);
+    renderFeed(state);
+  }
+
+  return {
+    el: root,
+    update,
+    destroy() {
+      ticker.destroy();
+      resizeWatcher.disconnect();
+    },
+  };
+}

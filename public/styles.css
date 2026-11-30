@@ -573,6 +573,11 @@ button.act.is-on:active { background: var(--tier-wash); }
   margin-top: 18px; display: grid; grid-template-columns: 1fr 1.14fr 1fr; gap: 8px; align-items: end;
   border-bottom: var(--rule);
 }
+/* In the markup the podium reads 1, 2, 3; on screen first place stands in the middle. */
+.pod-slot { display: flex; min-width: 0; grid-row: 1; }
+.pod-slot:nth-child(1) { grid-column: 2; }
+.pod-slot:nth-child(2) { grid-column: 1; }
+.pod-slot:nth-child(3) { grid-column: 3; }
 .pod {
   display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; width: 100%;
   padding: 0; border: 0; background: none;

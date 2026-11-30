@@ -4,6 +4,7 @@
 import { requireAdmin } from './auth.js';
 import { requestNow } from './clock.js';
 import { BINARY_TYPE, HttpError, JSON_TYPE, assertTrustedMutation, errorResponse, isMutating, notFound } from './http.js';
+import { bareDomainRedirect } from './lib/hosts.js';
 import { rateLimitKey } from './lib/ip.js';
 import { ValidationError } from './lib/validate.js';
 import { findRoute, needsAdminSession } from './router.js';
@@ -60,6 +61,9 @@ function toErrorResponse(error) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // 308 rather than 301 so that a request keeps its method and body across the redirect.
+    const bareDomain = bareDomainRedirect(url);
+    if (bareDomain) return Response.redirect(bareDomain, 308);
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return serveStatic(request, url, SITE);
     try {
       return await handleApi(request, env, url);

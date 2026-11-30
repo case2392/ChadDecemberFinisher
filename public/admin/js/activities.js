@@ -11,17 +11,25 @@ const LABEL_LENGTH = { min: 2, max: 90 };
 
 let root;
 // The one row that is being edited or is asking for confirmation:
-// { id, kind: 'edit' | 'archive' | 'delete', label, points }.
+// { id, kind: 'edit' | 'archive' | 'delete', label, points, error }.
 let open = null;
 // What has been typed into each tier's "add" form. `points: null` means "not touched: suggest the usual value".
 const drafts = Object.fromEntries(TIERS.map((tier) => [tier.key, { label: '', points: null, error: '' }]));
 let busy = false;
 
+/** Points of the active activities, added up per tier. */
+function tierTotals(activities) {
+  const totals = { daily: 0, weekly: 0, monthly: 0 };
+  for (const activity of activities) {
+    if (!activity.archived) totals[activity.tier] += activity.points;
+  }
+  return totals;
+}
+
+/** The same sum the server does, used only to preview a change before it is saved. */
 function maxScoreOf(activities, phase) {
-  const sum = (tierKey) => activities
-    .filter((activity) => activity.tier === tierKey && !activity.archived)
-    .reduce((total, activity) => total + activity.points, 0);
-  return sum('daily') * phase.total_days + sum('weekly') * phase.weeks.length + sum('monthly');
+  const totals = tierTotals(activities);
+  return totals.daily * phase.total_days + totals.weekly * phase.weeks.length + totals.monthly;
 }
 
 /** "441 → 472" when a change would move the maximum, or the unchanged figure. */
@@ -56,29 +64,38 @@ function usualPoints(tierActivities) {
   return usual === undefined ? '' : String(usual);
 }
 
-/** Runs one change against the server, redraws from its answer, and reports the outcome. */
+/**
+ * Runs one change against the server and redraws from its answer. Resolves to null on
+ * success (after announcing `successMessage`, with the new maximum when it moved) or to
+ * the reason it failed. Returns undefined when another change is still under way.
+ */
 async function change(work, successMessage) {
-  if (busy) return false;
+  if (busy) return undefined;
   busy = true;
   root.setAttribute('aria-busy', 'true');
   const before = getOverview().scoring.max_points;
   try {
     const result = await work();
     open = null;
-    busy = false;
     setOverview(result);
+    const after = result.scoring.max_points;
     if (successMessage) {
-      const after = result.scoring.max_points;
       toast(after === before ? successMessage : `${successMessage} Maximum possible score is now ${formatNumber(after)}.`);
     }
-    return true;
+    return null;
   } catch (failure) {
-    busy = false;
-    toast(failure.message, 'error');
-    return false;
+    return failure.message;
   } finally {
+    busy = false;
     root.removeAttribute('aria-busy');
   }
+}
+
+/** For one-press changes with no form to show an error in. */
+async function changeOrToast(work, successMessage) {
+  const failure = await change(work, successMessage);
+  if (failure) toast(failure, 'error');
+  return failure === null;
 }
 
 function redraw() {
@@ -90,7 +107,7 @@ function focusIn(activityId, selector) {
 }
 
 function openRow(activity, kind) {
-  open = { id: activity.id, kind, label: activity.label, points: String(activity.points) };
+  open = { id: activity.id, kind, label: activity.label, points: String(activity.points), error: '' };
   redraw();
   focusIn(activity.id, kind === 'edit' ? 'input' : '.btn-ghost');
 }
@@ -101,15 +118,21 @@ function closeRow(activityId) {
   focusIn(activityId, '[data-tool="edit"], [data-tool="restore"]');
 }
 
+function showOpenRowError(activityId, message) {
+  open.error = message;
+  redraw();
+  focusIn(activityId, 'input');
+}
+
 async function move(activity, activeInTier, step) {
   const ids = activeInTier.map((entry) => entry.id);
   const from = ids.indexOf(activity.id);
   ids.splice(from + step, 0, ...ids.splice(from, 1));
-  if (await change(() => api.put('/api/admin/activities/order', { tier: activity.tier, ids }))) {
+  if (await changeOrToast(() => api.put('/api/admin/activities/order', { tier: activity.tier, ids }))) {
     // Keep the keyboard on the row that moved; at an end of the list its other arrow takes over.
-    const tool = step < 0 ? 'up' : 'down';
-    const moved = root.querySelector(`[data-activity-id="${activity.id}"] [data-tool="${tool}"]:not(:disabled)`);
-    (moved ?? root.querySelector(`[data-activity-id="${activity.id}"] [data-tool="${step < 0 ? 'down' : 'up'}"]`))?.focus();
+    const [same, other] = step < 0 ? ['up', 'down'] : ['down', 'up'];
+    const row = root.querySelector(`[data-activity-id="${activity.id}"]`);
+    (row.querySelector(`[data-tool="${same}"]:not(:disabled)`) ?? row.querySelector(`[data-tool="${other}"]`)).focus();
   }
 }
 
@@ -118,7 +141,7 @@ async function saveEdit(activity) {
   const pointsText = open.points.trim();
   const problem = labelProblem(label) ?? pointsProblem(pointsText);
   if (problem) {
-    toast(problem, 'error');
+    showOpenRowError(activity.id, problem);
     return;
   }
   const changes = {};
@@ -128,9 +151,9 @@ async function saveEdit(activity) {
     closeRow(activity.id);
     return;
   }
-  if (await change(() => api.patch(`/api/admin/activities/${activity.id}`, changes), 'Saved.')) {
-    focusIn(activity.id, '[data-tool="edit"]');
-  }
+  const failure = await change(() => api.patch(`/api/admin/activities/${activity.id}`, changes), 'Saved.');
+  if (failure) showOpenRowError(activity.id, failure);
+  else if (failure === null) focusIn(activity.id, '[data-tool="edit"]');
 }
 
 function toolButton(tool, label, iconName, props = {}) {
@@ -193,6 +216,7 @@ function editRow(activity, data) {
         h('div', { class: 'field' }, h('label', { for: labelInput.id }, 'Label'), labelInput),
         h('div', { class: 'field field-points' }, h('label', { for: pointsInput.id }, 'Points'), pointsInput)),
       preview,
+      h('p', { class: 'field-error', role: 'alert', hidden: !open.error }, open.error),
       h('div', { class: 'act-confirm-buttons' },
         h('button', { type: 'submit', class: 'btn btn-primary btn-small' }, h('span', null, 'Save')),
         button('Cancel', { class: 'btn-ghost btn-small', onClick: () => closeRow(activity.id) }))));
@@ -207,8 +231,8 @@ function confirmRow(activity, data) {
       + 'You can restore it later. '
     : 'Delete this activity for good? It was never logged, so nobody’s score changes. ';
   const run = archiving
-    ? () => change(() => api.patch(`/api/admin/activities/${activity.id}`, { archived: true }), `Archived “${activity.label}”.`)
-    : () => change(() => api.delete(`/api/admin/activities/${activity.id}`), `Deleted “${activity.label}”.`);
+    ? () => changeOrToast(() => api.patch(`/api/admin/activities/${activity.id}`, { archived: true }), `Archived “${activity.label}”.`)
+    : () => changeOrToast(() => api.delete(`/api/admin/activities/${activity.id}`), `Deleted “${activity.label}”.`);
 
   return h('li', { class: 'act-row is-open', dataset: { activityId: activity.id } },
     h('div', { class: 'act-main' }, h('span', { class: 'act-label' }, activity.label)),
@@ -220,7 +244,7 @@ function confirmRow(activity, data) {
 
 function archivedRow(activity) {
   const named = (verb) => `${verb} “${activity.label}”`;
-  const restore = () => change(
+  const restore = () => changeOrToast(
     () => api.patch(`/api/admin/activities/${activity.id}`, { archived: false }), `Restored “${activity.label}”.`);
   return h('li', { class: 'act-row is-archived', dataset: { activityId: activity.id } },
     h('div', { class: 'act-main' },
@@ -238,20 +262,18 @@ function archivedRow(activity) {
 async function addActivity(tier, form) {
   const draft = drafts[tier.key];
   const label = tidy(draft.label);
-  const pointsText = (draft.points ?? form.elements.points.value).trim();
-  draft.error = labelProblem(label) ?? (pointsText === '' ? null : pointsProblem(pointsText)) ?? '';
-  if (draft.error) {
-    redraw();
-    root.querySelector(`#add-${tier.key}-label`).focus();
-    return;
+  const pointsText = form.elements.points.value.trim();
+  let failure = labelProblem(label) ?? (pointsText === '' ? null : pointsProblem(pointsText));
+  if (!failure) {
+    const body = { tier: tier.key, label };
+    // Left empty, the server gives the activity its tier's standard points.
+    if (pointsText !== '') body.points = Number(pointsText);
+    failure = await change(() => api.post('/api/admin/activities', body), `Added “${label}” to ${tier.name}.`);
+    if (failure === undefined) return;
   }
-  const body = { tier: tier.key, label };
-  if (pointsText !== '') body.points = Number(pointsText);
-  if (await change(() => api.post('/api/admin/activities', body), `Added “${label}” to ${tier.name}.`)) {
-    drafts[tier.key] = { label: '', points: null, error: '' };
-    redraw();
-    root.querySelector(`#add-${tier.key}-label`).focus();
-  }
+  drafts[tier.key] = failure ? { ...draft, error: failure } : { label: '', points: null, error: '' };
+  redraw();
+  root.querySelector(`#add-${tier.key}-label`).focus();
 }
 
 function addForm(tier, activeInTier) {
@@ -314,19 +336,17 @@ function tierColumn(tier, data) {
 }
 
 function maxScoreBlock({ scoring, phase, activities }) {
-  const sum = (tierKey) => activities
-    .filter((activity) => activity.tier === tierKey && !activity.archived)
-    .reduce((total, activity) => total + activity.points, 0);
+  const totals = tierTotals(activities);
   return h('div', { class: 'max-score' },
     h('div', null,
       h('p', { class: 'caps' }, 'Maximum possible score'),
       h('p', { class: 'max-figure' }, h('b', { id: 'max-score' }, formatNumber(scoring.max_points)), ' points')),
     h('p', { class: 'max-sum' },
-      `${pointsLabel(sum('daily'))} a day × ${plural(phase.total_days, 'day')}`,
+      `${pointsLabel(totals.daily)} a day × ${plural(phase.total_days, 'day')}`,
       h('span', { class: 'sep' }, ' + '),
-      `${pointsLabel(sum('weekly'))} a week × ${plural(phase.weeks.length, 'week')}`,
+      `${pointsLabel(totals.weekly)} a week × ${plural(phase.weeks.length, 'week')}`,
       h('span', { class: 'sep' }, ' + '),
-      `${pointsLabel(sum('monthly'))} once`));
+      `${pointsLabel(totals.monthly)} once`));
 }
 
 export function mount(node) {

@@ -16,6 +16,12 @@
       "database_id": "6c914931-66f9-46ac-9f7b-84182907dd26"
     }
   ],
+  // The public address. www redirects to the bare domain in src/index.js.
+  "routes": [
+    { "pattern": "decemberfinisher.com", "custom_domain": true },
+    { "pattern": "www.decemberfinisher.com", "custom_domain": true }
+  ],
+  // The workers.dev address stays on as a fallback.
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true }
