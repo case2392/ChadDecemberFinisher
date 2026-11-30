@@ -1,0 +1,11 @@
+# Security headers for every static file, and a long cache lifetime for the fonts.
+# Other files keep the default "revalidate on every visit" policy, so a new deploy
+# shows up immediately without any cache-busting file names.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

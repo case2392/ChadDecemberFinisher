@@ -98,9 +98,10 @@ export function mount(root) {
         'Finished paper and Excel trackers that people uploaded instead of logging online.')),
     h('div', { class: 'howto' },
       h('ol', { class: 'steps' },
-        h('li', null, h('b', null, 'Download'), ' the file and open it.'),
-        h('li', null, h('b', null, 'Read the total'), ' at the bottom of the tracker.'),
-        h('li', null, 'Choose ', h('b', null, 'Credit points'), ' and type that total. It is added to whatever the person logged online.')),
+        h('li', null, h('span', null, h('b', null, 'Download'), ' the file and open it.')),
+        h('li', null, h('span', null, h('b', null, 'Read the total'), ' at the bottom of the tracker.')),
+        h('li', null, h('span', null,
+          'Choose ', h('b', null, 'Credit points'), ' and type that total. It is added to whatever the person logged online.'))),
       nodes.storage),
     h('div', { class: 'table-wrap' }, nodes.table),
     nodes.empty);

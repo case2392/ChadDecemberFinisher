@@ -134,7 +134,7 @@ function notLoggedBlock({ users, phase }) {
     name: user.name,
     detail: user.last_date
       ? `Last logged ${formatDay(user.last_date)} · ${relativeDay(user.last_date, phase.today).toLowerCase()}`
-      : 'Has not logged anything yet',
+      : 'Has not logged a day yet',
     figure: `${formatNumber(user.points)} pts`,
     action: button('Log for them', {
       class: 'btn-ghost btn-small',

@@ -31,11 +31,11 @@ function showCurrentView() {
   const name = currentView();
   for (const key of Object.keys(VIEWS)) byId(`view-${key}`).hidden = key !== name;
   for (const tab of byId('tabs').querySelectorAll('.tab')) {
-    const active = tab.dataset.view === name;
-    tab.toggleAttribute('aria-current', active);
-    if (active) {
+    if (tab.dataset.view === name) {
       tab.setAttribute('aria-current', 'page');
       tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    } else {
+      tab.removeAttribute('aria-current');
     }
   }
   VIEWS[name].render(getOverview());
