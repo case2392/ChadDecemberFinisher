@@ -1,0 +1,49 @@
+// What anyone can see without signing in: the challenge state and public profiles.
+
+import { notFound, ok } from '../http.js';
+import { buildChallenge, buildFeed, buildLeaderboard, buildStats, daysByDate, publicProfile, streakContext } from '../lib/views.js';
+import { parseSettings, publicSettings, settingsQuery } from '../settings.js';
+import { activeActivitiesQuery, allUsersQuery, recentCheckinsQuery, userCheckinsQuery, userWithRankQuery } from '../store.js';
+
+const RECENT_CHECKINS = 20;
+
+export async function getState(ctx) {
+  // One round trip, and no scan of the check-ins table: standings come from the
+  // aggregate columns on users, the feed from the newest few rows via the updated_at index.
+  const [settingsResult, activitiesResult, usersResult, recentResult] = await ctx.db.batch([
+    settingsQuery(ctx.db),
+    activeActivitiesQuery(ctx.db),
+    allUsersQuery(ctx.db),
+    recentCheckinsQuery(ctx.db, RECENT_CHECKINS),
+  ]);
+  const settings = parseSettings(settingsResult.results);
+  const activities = activitiesResult.results;
+  const users = usersResult.results;
+  const challenge = buildChallenge(settings, activities, ctx.now);
+
+  return ok({
+    server_time: ctx.nowIso,
+    settings: publicSettings(settings),
+    phase: challenge.phase,
+    activities,
+    scoring: challenge.scoring,
+    stats: buildStats(users, challenge.phase.today),
+    leaderboard: buildLeaderboard(users, challenge),
+    feed: buildFeed(recentResult.results, users, activities, settings),
+  });
+}
+
+export async function getProfile(ctx, { id }) {
+  const [settingsResult, userResult, checkins] = await ctx.db.batch([
+    settingsQuery(ctx.db),
+    userWithRankQuery(ctx.db, id),
+    userCheckinsQuery(ctx.db, id),
+  ]);
+  const user = userResult.results[0];
+  if (!user) throw notFound("We couldn't find that participant.");
+  const settings = parseSettings(settingsResult.results);
+  return ok({
+    user: publicProfile(user, streakContext(settings, ctx.now)),
+    days: daysByDate(checkins.results, settings),
+  });
+}

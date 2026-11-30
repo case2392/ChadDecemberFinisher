@@ -1,7 +1,9 @@
 // Every SQL statement that more than one route needs. All of them are prepared
 // statements; the callers decide how to batch them.
 
-const TIER_ORDER = "CASE tier WHEN 'daily' THEN 0 WHEN 'weekly' THEN 1 ELSE 2 END";
+import { RESCORE_ALL_CHECKINS_SQL, refreshAggregatesSql } from './lib/sql.js';
+
+export const TIER_ORDER = "CASE tier WHEN 'daily' THEN 0 WHEN 'weekly' THEN 1 ELSE 2 END";
 
 const USER_COLUMNS = `u.id, u.name, u.email, u.goal, u.points, u.days, u.total_acts, u.last_date,
   u.run_len, u.best_streak, u.created_at, u.last_active_at, u.locked_until`;
@@ -69,68 +71,28 @@ export function recentCheckinsQuery(db, limit) {
   ).bind(limit);
 }
 
-/** Re-derives points and tier counts of every check-in from the current activities. */
 export function rescoreAllCheckinsStatement(db) {
-  return db.prepare(
-    `UPDATE checkins
-     SET points = fresh.points, daily_count = fresh.daily_count, extra_count = fresh.extra_count
-     FROM (
-       SELECT c.user_id, c.date,
-              COALESCE(SUM(a.points), 0) AS points,
-              COALESCE(SUM(a.tier = 'daily'), 0) AS daily_count,
-              COALESCE(SUM(a.tier <> 'daily'), 0) AS extra_count
-       FROM checkins c, json_each(c.acts) logged
-       LEFT JOIN activities a ON a.id = logged.value
-       GROUP BY c.user_id, c.date
-     ) AS fresh
-     WHERE checkins.user_id = fresh.user_id AND checkins.date = fresh.date`,
-  );
+  return db.prepare(RESCORE_ALL_CHECKINS_SQL);
+}
+
+/** Leaderboard columns for one participant, or for everyone when `userId` is omitted. */
+export function refreshAggregatesStatement(db, settings, userId = null) {
+  const range = [settings.start_date, settings.end_date];
+  const singleUser = userId !== null;
+  return db.prepare(refreshAggregatesSql({ singleUser })).bind(...(singleUser ? [...range, userId] : range));
 }
 
 /**
- * Rebuilds the leaderboard columns on `users` from the check-ins that fall inside the
- * challenge dates — for one participant, or for everyone when `userId` is omitted.
- *
- * Consecutive dates share the same (date − row number), which groups each participant's
- * check-ins into runs; the longest run is the best streak and the most recent run is
- * the one a current streak is read from.
+ * Updates the given columns of one user. `changes` is built by the routes from a fixed
+ * set of column names (never from request keys), so the column list is safe to inline.
  */
-export function refreshAggregatesStatement(db, settings, userId = null) {
-  const onlyUser = userId === null ? '' : 'AND user_id = ?3';
-  const onlyUserRow = userId === null ? '' : 'WHERE u.id = ?3';
-  const statement = db.prepare(
-    `UPDATE users
-     SET points = fresh.points, days = fresh.days, total_acts = fresh.total_acts,
-         last_date = fresh.last_date, run_len = fresh.run_len, best_streak = fresh.best_streak
-     FROM (
-       WITH logged AS (
-         SELECT user_id, date, points, daily_count + extra_count AS acts,
-                julianday(date) - ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY date) AS run_id
-         FROM checkins
-         WHERE date BETWEEN ?1 AND ?2 ${onlyUser}
-       ),
-       runs AS (
-         SELECT user_id, COUNT(*) AS length, MAX(date) AS ends_on, SUM(points) AS points, SUM(acts) AS acts
-         FROM logged GROUP BY user_id, run_id
-       ),
-       newest_first AS (
-         SELECT *, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY ends_on DESC) AS recency FROM runs
-       ),
-       summary AS (
-         SELECT user_id, SUM(points) AS points, SUM(length) AS days, SUM(acts) AS total_acts,
-                MAX(ends_on) AS last_date, MAX(length) AS best_streak,
-                MAX(CASE WHEN recency = 1 THEN length END) AS run_len
-         FROM newest_first GROUP BY user_id
-       )
-       SELECT u.id AS user_id,
-              COALESCE(summary.points, 0) AS points, COALESCE(summary.days, 0) AS days,
-              COALESCE(summary.total_acts, 0) AS total_acts, summary.last_date AS last_date,
-              COALESCE(summary.run_len, 0) AS run_len, COALESCE(summary.best_streak, 0) AS best_streak
-       FROM users u LEFT JOIN summary ON summary.user_id = u.id
-       ${onlyUserRow}
-     ) AS fresh
-     WHERE users.id = fresh.user_id`,
-  );
-  const range = [settings.start_date, settings.end_date];
-  return userId === null ? statement.bind(...range) : statement.bind(...range, userId);
+export function updateUserStatement(db, userId, changes) {
+  const columns = Object.keys(changes);
+  const assignments = columns.map((column) => `${column} = ?`).join(', ');
+  return db.prepare(`UPDATE users SET ${assignments} WHERE id = ?`).bind(...columns.map((column) => changes[column]), userId);
+}
+
+/** True when a failed write was the UNIQUE constraint on participant names. */
+export function isNameTakenError(error) {
+  return /UNIQUE constraint failed: users\.name_key/.test(String(error?.message));
 }

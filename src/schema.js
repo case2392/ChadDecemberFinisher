@@ -5,7 +5,8 @@ import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from './defaults.js';
 const SCHEMA_VERSION = 1;
 const VERSION_KEY = 'schema_version';
 
-const TABLES = [
+/** Every table and index, each safe to run again on a database that already has it. */
+export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS settings (
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL
@@ -89,7 +90,7 @@ async function isCurrent(db) {
 async function createAndSeed(db, nowIso) {
   const settingRows = Object.entries(DEFAULT_SETTINGS).map(([key, value]) => [key, JSON.stringify(value)]);
   await db.batch([
-    ...TABLES.map((sql) => db.prepare(sql)),
+    ...SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)),
     db.prepare(
       `INSERT OR IGNORE INTO settings (key, value)
        SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)`,

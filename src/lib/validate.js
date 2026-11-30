@@ -2,12 +2,13 @@
 // naming the field and explaining the problem in words that can be shown to the user.
 
 import { canonicalTimeZone, diffDays, isValidDate } from './dates.js';
-import { DEFAULT_POINTS, TIERS } from './scoring.js';
+import { TIERS } from './scoring.js';
 
 export const MAX_CHALLENGE_DAYS = 62;
 export const MIN_ADMIN_PASSWORD_LENGTH = 10;
 
 const MAX_ADMIN_PASSWORD_LENGTH = 200;
+const MAX_IDS_PER_LIST = 500;
 const CONTROL_CHARACTER = /\p{Cc}/u;
 // Zero-width and text-direction marks: invisible, so they could make two names look identical.
 const INVISIBLE_MARKS = /[​‎‏‪-‮⁠-⁩﻿]/gu;
@@ -89,11 +90,14 @@ export function nameKey(name) {
   return name.toLowerCase();
 }
 
+/** `label` names the PIN inside a sentence: "PIN" or "new PIN". */
 export function cleanPin(value, field = 'pin', label = 'PIN') {
   if (value === undefined || value === null || value === '') throw new ValidationError(field, `Enter a ${label}.`);
   // A PIN sent as a JSON number would silently lose leading zeros ("0042" → 42).
-  if (typeof value !== 'string') throw new ValidationError(field, `${label} must be sent as text, for example "0421".`);
-  if (!/^\d{4,8}$/.test(value)) throw new ValidationError(field, `${label} must be 4 to 8 digits.`);
+  if (typeof value !== 'string') {
+    throw new ValidationError(field, `The ${label} must be sent as text, for example "0421".`);
+  }
+  if (!/^\d{4,8}$/.test(value)) throw new ValidationError(field, `The ${label} must be 4 to 8 digits.`);
   return value;
 }
 
@@ -142,9 +146,23 @@ export function cleanActivityLabel(value, field = 'label') {
   return label;
 }
 
-export function cleanActivityPoints(value, tier, field = 'points') {
-  if (value === undefined || value === null) return DEFAULT_POINTS[tier];
+export function cleanActivityPoints(value, field = 'points') {
   return wholeNumber(field, 'Points', value, 0, 100);
+}
+
+/** A list of activity ids in the order given. Ids sent as digit strings are accepted. */
+export function parseIdList(value, field) {
+  if (!Array.isArray(value)) {
+    throw new ValidationError(field, `"${field}" must be a list of activity ids, for example [1, 2, 3].`);
+  }
+  if (value.length > MAX_IDS_PER_LIST) throw new ValidationError(field, `"${field}" has too many entries.`);
+  return value.map((entry) => {
+    const id = typeof entry === 'string' && /^\d{1,9}$/.test(entry) ? Number(entry) : entry;
+    if (!Number.isInteger(id) || id < 1) {
+      throw new ValidationError(field, `Every entry in "${field}" must be an activity id (a whole number).`);
+    }
+    return id;
+  });
 }
 
 export function cleanBoolean(value, field, label) {

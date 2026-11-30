@@ -169,17 +169,23 @@ export function adminPasswordSource(settings) {
   return settings.admin_password_hash ? 'database' : 'environment';
 }
 
+/** Throws 503 when there is no organizer password to check against at all. */
+export function assertAdminConfigured(ctx, settings) {
+  if (!settings.admin_password_hash && !ctx.env.ADMIN_PASSWORD) {
+    throw new HttpError(
+      503,
+      'admin_not_configured',
+      'No organizer password has been set up yet. Add the ADMIN_PASSWORD secret to the Worker, then try again.',
+    );
+  }
+}
+
 /**
  * True when `password` is the organizer password. A password saved from the admin
- * panel replaces the ADMIN_PASSWORD secret; with neither, admin sign-in is unavailable.
+ * panel replaces the ADMIN_PASSWORD secret.
  */
 export async function isAdminPassword(ctx, settings, password) {
   const stored = settings.admin_password_hash;
   if (stored) return verifySecret(password, stored.salt, stored.hash);
-  if (ctx.env.ADMIN_PASSWORD) return stringsMatch(password, ctx.env.ADMIN_PASSWORD);
-  throw new HttpError(
-    503,
-    'admin_not_configured',
-    'No organizer password has been set up yet. Add the ADMIN_PASSWORD secret to the Worker, then try again.',
-  );
+  return stringsMatch(password, ctx.env.ADMIN_PASSWORD);
 }

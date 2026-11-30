@@ -1,27 +1,11 @@
 // Deciding which activities of a requested check-in may be saved.
 
 import { weekIndexOf } from './dates.js';
-import { ValidationError } from './validate.js';
+import { parseIdList } from './validate.js';
 
-const MAX_IDS_PER_SAVE = 500;
-
-/** Validates the `activities` field of a save and returns unique ids in ascending order. */
+/** The `activities` field of a save as unique ids in ascending order (the stored form). */
 export function parseActivityIds(value) {
-  if (!Array.isArray(value)) {
-    throw new ValidationError('activities', 'Send the list of activities you did as "activities": [ids].');
-  }
-  if (value.length > MAX_IDS_PER_SAVE) {
-    throw new ValidationError('activities', 'That list of activities is too long.');
-  }
-  const ids = new Set();
-  for (const entry of value) {
-    const id = typeof entry === 'string' && /^\d{1,9}$/.test(entry) ? Number(entry) : entry;
-    if (!Number.isInteger(id) || id < 1) {
-      throw new ValidationError('activities', 'Every entry in the activities list must be an activity id (a whole number).');
-    }
-    ids.add(id);
-  }
-  return [...ids].sort((a, b) => a - b);
+  return [...new Set(parseIdList(value, 'activities'))].sort((a, b) => a - b);
 }
 
 /** The other date (if any) on which a once-per-week or once-per-challenge activity already counts. */

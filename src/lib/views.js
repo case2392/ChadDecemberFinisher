@@ -1,7 +1,7 @@
 // Turning database rows into the exact JSON shapes of the API. Nothing here reads the
 // database or the clock; callers pass in what they loaded.
 
-import { computePhase, isChallengeDay } from './dates.js';
+import { computePhase, dateInZone, isChallengeDay } from './dates.js';
 import { buildScoring, currentStreak, rankUsers, streakAnchor } from './scoring.js';
 
 const FEED_LENGTH = 20;
@@ -15,6 +15,11 @@ export function buildChallenge(settings, activeActivities, nowMs) {
     scoring: buildScoring(activeActivities, phase.total_days, phase.weeks.length),
     anchor: streakAnchor(phase.today, settings.end_date),
   };
+}
+
+/** Just the streak anchor, for shapes that need nothing else from the phase. */
+export function streakContext(settings, nowMs) {
+  return { anchor: streakAnchor(dateInZone(nowMs, settings.timezone), settings.end_date) };
 }
 
 export function buildStats(users, today) {
