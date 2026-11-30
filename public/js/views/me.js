@@ -4,12 +4,14 @@
 
 import { buildCalendar, heatLevel } from '../calendar.js';
 import { el, fill, icon, initialOf } from '../dom.js';
+import { refitOnResize } from '../fit.js';
 import {
-  createField, createFormAlert, digitsOnly, isValidPin, looksLikeEmail, showServerError, withBusyButton,
+  EMAIL_INPUT, createField, createFormAlert, digitsOnly, isValidPin, looksLikeEmail, pinInput, showServerError, withBusyButton,
 } from '../forms.js';
 import {
-  addDays, dateOfInstant, formatNumber, kickoffParts, listDates, monthName, plural, shortDate, weekdayDate,
+  addDays, challengeDayLabel, dateOfInstant, formatNumber, listDates, monthName, openingParts, plural, shortDate, weekdayDate,
 } from '../format.js';
+import { buildStartLine, fitStartLine } from '../startline.js';
 import { bonusSentence, statTiles } from '../stats.js';
 import { store, updateAccount } from '../store.js';
 import { toast } from '../toast.js';
@@ -69,14 +71,14 @@ export function createMeView({ navigate, signOut }) {
     account.toggle, account.panel);
 
   let pickedDate = null;
+  let opensLine = null;
+  const stopFitting = refitOnResize(root, () => fitStartLine(opensLine));
 
   // ---------------------------------------------------------------- identity and numbers
 
-  function renderHead({ settings, phase }) {
-    title.textContent = `My ${monthName(settings.start_date)}`;
-    if (phase.status === 'before') dayChip.textContent = `Starts ${shortDate(settings.start_date)}`;
-    else if (phase.status === 'after') dayChip.textContent = 'Complete';
-    else dayChip.textContent = `Day ${phase.day_number} of ${phase.total_days}`;
+  function renderHead(state) {
+    title.textContent = `My ${monthName(state.settings.start_date)}`;
+    dayChip.textContent = challengeDayLabel(state);
   }
 
   function renderIdentity({ user }) {
@@ -88,7 +90,7 @@ export function createMeView({ navigate, signOut }) {
 
   function renderStats({ user }, { phase }) {
     fill(statsSlot,
-      statTiles(user, { showRank: phase.status !== 'before' }),
+      statTiles(user, { showRank: phase.checkins_open }),
       user.bonus_points > 0 && el('p', { class: 'bonus-note' }, `Your score ${bonusSentence(user.bonus_points)}.`));
   }
 
@@ -97,7 +99,7 @@ export function createMeView({ navigate, signOut }) {
   function describeDay(date, me, state, firstDay) {
     const { phase, scoring } = state;
     const name = weekdayDate(date);
-    const isToday = phase.status !== 'before' && date === phase.today;
+    const isToday = phase.checkins_open && date === phase.today;
     const logged = me.checkins[date];
     if (logged) {
       return {
@@ -105,7 +107,7 @@ export function createMeView({ navigate, signOut }) {
         label: `${name}${isToday ? ', today' : ''}: ${plural(logged.points, 'point')} logged`,
       };
     }
-    if (phase.status === 'before' || date > phase.today) return { className: 'fut', label: name };
+    if (!phase.checkins_open || date > phase.today) return { className: 'fut', label: name };
     if (isToday) return { className: 'open today', label: `${name}, today: nothing logged yet` };
     if (date >= firstDay) return { className: 'miss', label: `${name}: missed` };
     return { className: 'pre', label: `${name}: before you joined` };
@@ -118,7 +120,7 @@ export function createMeView({ navigate, signOut }) {
       startDate: settings.start_date,
       endDate: settings.end_date,
       describe: (date) => describeDay(date, me, state, firstDay),
-      isPickable: (date) => phase.status !== 'before' && date <= phase.today,
+      isPickable: (date) => phase.checkins_open && date <= phase.today,
       onPick: pickDay,
     });
     fill(calendarSlot, months);
@@ -164,15 +166,15 @@ export function createMeView({ navigate, signOut }) {
 
   function renderCta(state) {
     const { phase } = state;
-    if (phase.status === 'before') {
-      const { day, time, zone } = kickoffParts(state);
-      fill(ctaSlot, el('p', { class: 'startline me-opens' },
-        el('span', { class: 'startline-day' }, `Check-ins open ${day}`), ' ',
-        el('span', { class: 'startline-time' }, `at ${time} ${zone}`)));
+    opensLine = null;
+    if (!phase.checkins_open) {
+      opensLine = buildStartLine('Check-ins open', openingParts(state));
+      fill(ctaSlot, el('div', { class: 'me-opens' }, opensLine));
+      fitStartLine(opensLine);
       return;
     }
     const primary = (href, label) => el('a', { class: 'btn btn-primary me-cta', href }, el('span', {}, label), icon('arrow'));
-    if (phase.status === 'live') fill(ctaSlot, primary('#today', 'Check in for today'));
+    if (phase.editable_dates.includes(phase.today)) fill(ctaSlot, primary('#today', 'Check in for today'));
     else if (phase.editable_dates.length > 0) fill(ctaSlot, primary('#today', `Log ${shortDate(phase.editable_dates.at(-1))}`));
     else fill(ctaSlot, primary('#board', 'Final leaderboard'));
   }
@@ -185,8 +187,7 @@ export function createMeView({ navigate, signOut }) {
       input: { type: 'text', autocomplete: 'name', maxlength: 30, required: true },
     });
     const email = createField({
-      id: 'account-email', label: 'Email', hint: 'Never shown publicly — only the organizer sees it.',
-      input: { type: 'email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', maxlength: 120, required: true },
+      id: 'account-email', label: 'Email', hint: 'Never shown publicly — only the organizer sees it.', input: EMAIL_INPUT,
     });
     const goal = createField({
       id: 'account-goal', label: 'Goal', note: '(optional)', multiline: true,
@@ -204,7 +205,6 @@ export function createMeView({ navigate, signOut }) {
     const profileSave = el('button', { class: 'btn btn-ghost', type: 'submit' }, 'Save changes');
     const profileForm = el('form', { class: 'form', novalidate: true }, name.root, email.root, goal.root, profileAlert.root, profileSave);
 
-    const pinInput = (autocomplete) => ({ type: 'password', inputmode: 'numeric', pattern: '[0-9]*', autocomplete, maxlength: 8, class: 'pin', required: true });
     const currentPin = createField({ id: 'account-current-pin', label: 'Current PIN', input: pinInput('current-password') });
     const newPin = createField({ id: 'account-new-pin', label: 'New PIN', note: '(4–8 digits)', input: pinInput('new-password') });
     const confirmPin = createField({ id: 'account-confirm-pin', label: 'Confirm new PIN', input: pinInput('new-password') });
@@ -318,5 +318,5 @@ export function createMeView({ navigate, signOut }) {
     renderCta(state);
   }
 
-  return { el: root, update, destroy() {} };
+  return { el: root, update, destroy: stopFitting };
 }

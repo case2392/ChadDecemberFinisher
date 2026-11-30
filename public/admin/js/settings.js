@@ -55,8 +55,16 @@ const FIELDS = {
 };
 
 const GROUPS = [
-  { title: 'What people see', lead: 'The words on the public page.', keys: ['title', 'subtitle', 'eyebrow', 'tagline', 'why_text', 'announcement'] },
-  { title: 'When it runs', lead: 'Dates, the kickoff and how far back people can log.', keys: ['start_date', 'end_date', 'kickoff_time', 'timezone', 'grace_days'] },
+  {
+    title: 'What people see',
+    lead: 'The words on the public page.',
+    keys: ['title', 'subtitle', 'eyebrow', 'tagline', 'why_text', 'announcement'],
+  },
+  {
+    title: 'When it runs',
+    lead: 'Dates, the kickoff and how far back people can log.',
+    keys: ['start_date', 'end_date', 'kickoff_time', 'timezone', 'grace_days'],
+  },
   { title: 'Who can join', lead: 'Open or close sign-ups.', keys: ['registration_open', 'join_code', 'max_participants'] },
 ];
 
@@ -172,7 +180,7 @@ function refreshFormState() {
   const values = readValues();
   const changed = changedKeys(values);
   nodes.saveBar.classList.toggle('is-dirty', changed.length > 0);
-  nodes.saveStatus.textContent = changed.length > 0 ? `${plural(changed.length, 'unsaved change')}` : 'No unsaved changes';
+  nodes.saveStatus.textContent = changed.length > 0 ? plural(changed.length, 'unsaved change') : 'No unsaved changes';
   nodes.discard.disabled = changed.length === 0;
   for (const [key, counter] of Object.entries(nodes.counters)) {
     counter.textContent = `${formatNumber(characterCount(values[key]))} / ${formatNumber(FIELDS[key].max)}`;
@@ -187,15 +195,19 @@ function describe(key, value) {
 
 /** What the organizer must knowingly accept before the dates or timezone change under logged check-ins. */
 function calendarWarning(values, calendarChanges, loggedActivities) {
+  const datesChange = calendarChanges.some((key) => key !== 'timezone');
   return [
     h('ul', { class: 'loss-list' }, calendarChanges.map((key) => h('li', null,
       h('b', null, `${FIELDS[key].label}: `), `${describe(key, baseline[key])} → ${describe(key, values[key])}`))),
     h('p', null, `${plural(loggedActivities, 'activity', 'activities')} ${loggedActivities === 1 ? 'has' : 'have'} already been logged. If you go ahead:`),
     h('ul', { class: 'loss-list' },
-      h('li', null, 'Check-ins on days outside the new dates stop counting. They are kept, and count again if you change the dates back.'),
-      h('li', null, "Everyone's points, days and streaks are worked out again straight away, so the leaderboard can change."),
+      datesChange
+        && h('li', null, 'Check-ins on days outside the new dates stop counting. They are kept, and count again if you change the dates back.'),
       calendarChanges.includes('start_date')
-        && h('li', null, 'Challenge weeks are counted from the first day, so a new first day moves which days share a week.')),
+        && h('li', null, 'Challenge weeks are counted from the first day, so a new first day moves which days share a week.'),
+      calendarChanges.includes('timezone')
+        && h('li', null, "Every day, the kickoff and what counts as today follow the new timezone's clock from now on."),
+      h('li', null, "Everyone's points, days and streaks are worked out again straight away, so the leaderboard can change.")),
   ];
 }
 
@@ -286,8 +298,14 @@ function passwordSection() {
     nodes.passwordSource),
   h('div', { class: 'group-fields' },
     // Lets a password manager file the new password under the same account as the gate.
-    h('input', { class: 'visually-hidden', type: 'text', name: 'username', value: 'organizer', autocomplete: 'username', tabindex: '-1', 'aria-hidden': 'true', readonly: true }),
-    field({ label: 'New password', hint: `At least ${MIN_PASSWORD_LENGTH} characters. You stay signed in here; anyone else is signed out.`, control: fresh }),
+    h('input', {
+      class: 'visually-hidden', type: 'text', name: 'username', value: 'organizer', autocomplete: 'username',
+      tabindex: '-1', 'aria-hidden': 'true', readonly: true,
+    }),
+    field({
+      label: 'New password', control: fresh,
+      hint: `At least ${MIN_PASSWORD_LENGTH} characters. You stay signed in here; anyone else is signed out.`,
+    }),
     field({ label: 'New password again', control: repeat }),
     error,
     h('div', null, submit)));

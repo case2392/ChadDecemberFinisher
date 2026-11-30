@@ -68,15 +68,19 @@ export function dateRange(start, end) {
   return `${longDate(start)} – ${longDate(end)}`;
 }
 
-/** "Dec 1–7, 8–14, 15–21": the month is named once, and again whenever it changes. */
+/**
+ * "Dec 1–7, 8–14, 15–21": the month is named once, and again whenever it changes
+ * ("22–28, Dec 29 – Jan 4, 5–11").
+ */
 export function weekRanges(weeks) {
   let namedMonth = null;
   return weeks
     .map(({ start, end }) => {
-      const first = monthKey(start) === namedMonth ? String(dayOfMonth(start)) : shortDate(start);
+      const crossesMonths = monthKey(start) !== monthKey(end);
+      const first = crossesMonths || monthKey(start) !== namedMonth ? shortDate(start) : String(dayOfMonth(start));
       namedMonth = monthKey(end);
       if (start === end) return first;
-      return monthKey(start) === monthKey(end) ? `${first}–${dayOfMonth(end)}` : `${first} – ${shortDate(end)}`;
+      return crossesMonths ? `${first} – ${shortDate(end)}` : `${first}–${dayOfMonth(end)}`;
     })
     .join(', ');
 }
@@ -90,28 +94,41 @@ export function dateOfInstant(iso, timeZone) {
 }
 
 /** "3:00 PM" in the challenge's timezone. */
-export function timeOfInstant(iso, timeZone) {
+function timeOfInstant(iso, timeZone) {
   return formatter({ timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 }
 
 /**
- * When the challenge kicks off, in the pieces the screens need:
+ * An instant as the screens word it, in the challenge's timezone:
  * `{ day: "Tue, Dec 1", longDay: "December 1", time: "3:00 PM", zone: "Central Time" }`.
  */
-export function kickoffParts({ settings, phase }) {
-  const date = dateOfInstant(phase.starts_at, settings.timezone);
+function momentParts(iso, { settings, phase }) {
+  const date = dateOfInstant(iso, settings.timezone);
   return {
     day: weekdayDate(date),
     longDay: longDate(date),
-    time: timeOfInstant(phase.starts_at, settings.timezone),
+    time: timeOfInstant(iso, settings.timezone),
     zone: phase.timezone_label,
   };
 }
 
-/** "Tue, Dec 1 at 3:00 PM Central Time" */
-export function kickoffSentence(state) {
-  const { day, time, zone } = kickoffParts(state);
+/** The kickoff: when the elapsed ticker starts. */
+export const kickoffParts = (state) => momentParts(state.phase.starts_at, state);
+
+/** When check-ins open, which can be earlier in the day than the kickoff. */
+export const openingParts = (state) => momentParts(state.phase.checkins_open_at, state);
+
+/** "Tue, Dec 1 at 8:00 AM Central Time" */
+export function openingSentence(state) {
+  const { day, time, zone } = openingParts(state);
   return `${day} at ${time} ${zone}`;
+}
+
+/** The small label beside a page title: "Starts Dec 1", "Day 3 of 31" or "Complete". */
+export function challengeDayLabel({ settings, phase }) {
+  if (phase.status === 'after') return 'Complete';
+  if (phase.day_number === 0) return `Starts ${shortDate(settings.start_date)}`;
+  return `Day ${phase.day_number} of ${phase.total_days}`;
 }
 
 export function plural(count, one, many = `${one}s`) {

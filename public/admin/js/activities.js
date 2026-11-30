@@ -14,7 +14,8 @@ let root;
 // { id, kind: 'edit' | 'archive' | 'delete', label, points, error }.
 let open = null;
 // What has been typed into each tier's "add" form. `points: null` means "not touched: suggest the usual value".
-const drafts = Object.fromEntries(TIERS.map((tier) => [tier.key, { label: '', points: null, error: '' }]));
+const emptyDraft = () => ({ label: '', points: null, error: '' });
+const drafts = Object.fromEntries(TIERS.map((tier) => [tier.key, emptyDraft()]));
 let busy = false;
 
 /** Points of the active activities, added up per tier. */
@@ -65,41 +66,43 @@ function usualPoints(tierActivities) {
 }
 
 /**
- * Runs one change against the server and redraws from its answer. Resolves to null on
- * success (after announcing `successMessage`, with the new maximum when it moved) or to
- * the reason it failed. Returns undefined when another change is still under way.
+ * Runs one change against the server and redraws from its answer, announcing `message`
+ * (with the new maximum when it moved). `closeOpenRow` ends the edit or confirmation
+ * that led to the change. Returns false, doing nothing, while another change is still
+ * under way; a refusal from the server is thrown for the caller to show.
  */
-async function change(work, successMessage) {
-  if (busy) return undefined;
+async function change(work, { message, closeOpenRow = false } = {}) {
+  if (busy) return false;
   busy = true;
   root.setAttribute('aria-busy', 'true');
   const before = getOverview().scoring.max_points;
   try {
     const result = await work();
-    open = null;
+    if (closeOpenRow) open = null;
     setOverview(result);
     const after = result.scoring.max_points;
-    if (successMessage) {
-      toast(after === before ? successMessage : `${successMessage} Maximum possible score is now ${formatNumber(after)}.`);
-    }
-    return null;
-  } catch (failure) {
-    return failure.message;
+    if (message) toast(after === before ? message : `${message} Maximum possible score is now ${formatNumber(after)}.`);
+    return true;
   } finally {
     busy = false;
     root.removeAttribute('aria-busy');
   }
 }
 
-/** For one-press changes with no form to show an error in. */
-async function changeOrToast(work, successMessage) {
-  const failure = await change(work, successMessage);
-  if (failure) toast(failure, 'error');
-  return failure === null;
+/** For one-press changes that have no form to show a refusal in. */
+async function changeOrToast(work, options) {
+  try {
+    return await change(work, options);
+  } catch (failure) {
+    toast(failure.message, 'error');
+    return false;
+  }
 }
 
 function redraw() {
-  render(getOverview());
+  // Nothing to draw once a lost session has sent the panel back to the gate.
+  const data = getOverview();
+  if (data) render(data);
 }
 
 function focusIn(activityId, selector) {
@@ -151,9 +154,12 @@ async function saveEdit(activity) {
     closeRow(activity.id);
     return;
   }
-  const failure = await change(() => api.patch(`/api/admin/activities/${activity.id}`, changes), 'Saved.');
-  if (failure) showOpenRowError(activity.id, failure);
-  else if (failure === null) focusIn(activity.id, '[data-tool="edit"]');
+  try {
+    const saved = await change(() => api.patch(`/api/admin/activities/${activity.id}`, changes), { message: 'Saved.', closeOpenRow: true });
+    if (saved) focusIn(activity.id, '[data-tool="edit"]');
+  } catch (failure) {
+    showOpenRowError(activity.id, failure.message);
+  }
 }
 
 function toolButton(tool, label, iconName, props = {}) {
@@ -241,8 +247,10 @@ function confirmRow(activity, data) {
       + 'You can restore it later. '
     : "Delete this activity for good? It was never logged, so nobody's score changes. ";
   const run = archiving
-    ? () => changeOrToast(() => api.patch(`/api/admin/activities/${activity.id}`, { archived: true }), `Archived “${activity.label}”.`)
-    : () => changeOrToast(() => api.delete(`/api/admin/activities/${activity.id}`), `Deleted “${activity.label}”.`);
+    ? () => changeOrToast(() => api.patch(`/api/admin/activities/${activity.id}`, { archived: true }),
+      { message: `Archived “${activity.label}”.`, closeOpenRow: true })
+    : () => changeOrToast(() => api.delete(`/api/admin/activities/${activity.id}`),
+      { message: `Deleted “${activity.label}”.`, closeOpenRow: true });
 
   return h('li', { class: 'act-row is-open', dataset: { activityId: activity.id } },
     h('div', { class: 'act-main' }, h('span', { class: 'act-label' }, activity.label)),
@@ -255,7 +263,7 @@ function confirmRow(activity, data) {
 function archivedRow(activity) {
   const named = (verb) => `${verb} “${activity.label}”`;
   const restore = () => changeOrToast(
-    () => api.patch(`/api/admin/activities/${activity.id}`, { archived: false }), `Restored “${activity.label}”.`);
+    () => api.patch(`/api/admin/activities/${activity.id}`, { archived: false }), { message: `Restored “${activity.label}”.` });
   return h('li', { class: 'act-row is-archived', dataset: { activityId: activity.id } },
     h('div', { class: 'act-main' },
       h('span', { class: 'act-label' }, activity.label),
@@ -269,21 +277,30 @@ function archivedRow(activity) {
         }))));
 }
 
+function redrawAddForm(tier, draft) {
+  drafts[tier.key] = draft;
+  redraw();
+  root.querySelector(`#add-${tier.key}-label`).focus();
+}
+
 async function addActivity(tier, form) {
   const draft = drafts[tier.key];
   const label = tidy(draft.label);
   const pointsText = form.elements.points.value.trim();
-  let failure = labelProblem(label) ?? (pointsText === '' ? null : pointsProblem(pointsText));
-  if (!failure) {
-    const body = { tier: tier.key, label };
-    // Left empty, the server gives the activity its tier's standard points.
-    if (pointsText !== '') body.points = Number(pointsText);
-    failure = await change(() => api.post('/api/admin/activities', body), `Added “${label}” to ${tier.name}.`);
-    if (failure === undefined) return;
+  const problem = labelProblem(label) ?? (pointsText === '' ? null : pointsProblem(pointsText));
+  if (problem) {
+    redrawAddForm(tier, { ...draft, error: problem });
+    return;
   }
-  drafts[tier.key] = failure ? { ...draft, error: failure } : { label: '', points: null, error: '' };
-  redraw();
-  root.querySelector(`#add-${tier.key}-label`).focus();
+  const body = { tier: tier.key, label };
+  // Left empty, the server gives the activity its tier's standard points.
+  if (pointsText !== '') body.points = Number(pointsText);
+  try {
+    const added = await change(() => api.post('/api/admin/activities', body), { message: `Added “${label}” to ${tier.name}.` });
+    if (added) redrawAddForm(tier, emptyDraft());
+  } catch (failure) {
+    redrawAddForm(tier, { ...draft, error: failure.message });
+  }
 }
 
 function addForm(tier, activeInTier) {
@@ -372,6 +389,7 @@ function maxScoreBlock({ scoring, phase, activities }) {
 
 export function mount(node) {
   root = node;
+  open = null;
 }
 
 export function render(data) {

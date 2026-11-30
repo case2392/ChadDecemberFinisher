@@ -4,10 +4,10 @@
 
 import { el, fill, icon } from '../dom.js';
 import {
-  dateOfInstant, formatBytes, formatNumber, kickoffParts, longDate, plural, shortDate, weekRanges,
+  challengeDayLabel, dateOfInstant, formatBytes, kickoffParts, longDate, openingParts, plural, shortDate, weekRanges,
 } from '../format.js';
 import { deleteUpload, store, uploadTracker } from '../store.js';
-import { TIER_KEYS, badgeText, groupByTier, monthScope, pointsEach } from '../tiers.js';
+import { TIER_KEYS, badgeText, groupByTier, monthScope, monthlyTierNames, pointsEach } from '../tiers.js';
 import { toast } from '../toast.js';
 import { whySection } from '../why.js';
 
@@ -32,7 +32,8 @@ function reasonToRefuse(file) {
   }
   if (file.size === 0) return `“${file.name}” is empty. Check the file and try again.`;
   if (file.size > MAX_UPLOAD_BYTES) {
-    return `“${file.name}” is ${formatBytes(file.size)}. The limit is ${formatBytes(MAX_UPLOAD_BYTES)}: export it smaller, or upload a photo of it instead.`;
+    const limit = formatBytes(MAX_UPLOAD_BYTES);
+    return `“${file.name}” is ${formatBytes(file.size)}. The limit is ${limit}: export it smaller, or upload a photo of it instead.`;
   }
   return null;
 }
@@ -45,7 +46,7 @@ function graceSentence(graceDays) {
 
 function tierLine(tier, activities, state) {
   const count = activities.length;
-  const noun = { daily: 'daily', weekly: 'weekly', monthly: 'once-this-month' }[tier];
+  const noun = { daily: 'daily', weekly: 'weekly', monthly: monthlyTierNames(state.settings).adjective }[tier];
   const each = pointsEach(activities, { long: true });
   const rule = {
     daily: 'every day',
@@ -59,14 +60,25 @@ function tierLine(tier, activities, state) {
     el('span', {}, el('b', {}, `${count} ${noun} ${count === 1 ? 'activity' : 'activities'}`), ` — ${each}, ${rule}`, weeks));
 }
 
+/** "Runs December 1 through December 31. Check-ins open December 1 at 8:00 AM Central Time; kickoff is at 3:00 PM." */
+function whenItRuns(state) {
+  const { settings, phase } = state;
+  const opening = openingParts(state);
+  const kickoff = kickoffParts(state);
+  const span = `Runs ${longDate(settings.start_date)} through ${longDate(settings.end_date)}.`;
+  if (phase.checkins_open_at === phase.starts_at) {
+    return `${span} Check-ins open at the kickoff, ${kickoff.longDay} at ${kickoff.time} ${kickoff.zone}.`;
+  }
+  return `${span} Check-ins open ${opening.longDay} at ${opening.time} ${opening.zone}; kickoff is at ${kickoff.time}.`;
+}
+
 function howItWorks(state) {
   const { settings, phase, scoring } = state;
-  const { longDay, time, zone } = kickoffParts(state);
   const groups = groupByTier(state.activities);
   return el('section', { class: 'rules-sec' },
     el('h2', { class: 'sec-head' }, 'How it works'),
     el('ul', { class: 'rules-list' },
-      el('li', {}, `Runs ${longDay} at ${time} ${zone} through ${longDate(settings.end_date)}`),
+      el('li', {}, whenItRuns(state)),
       el('li', {}, 'Join anytime, even mid-month'),
       el('li', {}, 'Adapt any activity to your ability'),
       el('li', {}, `Check in each day (${phase.timezone_label}); ${graceSentence(settings.grace_days)}`),
@@ -77,7 +89,8 @@ function howItWorks(state) {
 function howToTakePart() {
   return el('section', { class: 'rules-sec' },
     el('h2', { class: 'sec-head' }, 'How to take part'),
-    el('p', {}, 'Points decide the standings. To be counted, log your activities online here (preferred), or upload a finished PDF or Excel tracker below. Starting late is fine.'));
+    el('p', {}, 'Points decide the standings. To be counted, log your activities online here (preferred), '
+      + 'or upload a finished PDF or Excel tracker below. Starting late is fine.'));
 }
 
 export function createRulesView() {
@@ -111,7 +124,8 @@ export function createRulesView() {
   // ---------------------------------------------------------------- upload
 
   function showFeedback(kind, message) {
-    fill(feedback, el('p', { class: `notice notice-${kind}`, role: kind === 'error' ? 'alert' : null }, icon(kind === 'ok' ? 'check' : 'alert'), el('span', {}, message)));
+    fill(feedback, el('p', { class: `notice notice-${kind}`, role: kind === 'error' ? 'alert' : null },
+      icon(kind === 'ok' ? 'check' : 'alert'), el('span', {}, message)));
   }
 
   function showProgress(file) {
@@ -119,7 +133,9 @@ export function createRulesView() {
     const percent = el('span', {}, '0%');
     fill(feedback,
       el('div', { class: 'upload-file' }, el('b', {}, file.name), el('span', {}, formatBytes(file.size), ' · ', percent)),
-      el('div', { class: 'progress', role: 'progressbar', 'aria-label': `Uploading ${file.name}`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0 }, bar));
+      el('div', {
+        class: 'progress', role: 'progressbar', 'aria-label': `Uploading ${file.name}`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0,
+      }, bar));
     return (fraction) => {
       const whole = Math.round(fraction * 100);
       bar.style.width = `${whole}%`;
@@ -132,7 +148,9 @@ export function createRulesView() {
     uploading = busy;
     drop.disabled = busy;
     drop.setAttribute('aria-busy', String(busy));
-    fill(drop, busy ? el('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('upload'), el('span', {}, busy ? 'Uploading…' : 'Upload your finished tracker'));
+    fill(drop,
+      busy ? el('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('upload'),
+      el('span', {}, busy ? 'Uploading…' : 'Upload your finished tracker'));
   }
 
   async function send(file) {
@@ -236,15 +254,9 @@ export function createRulesView() {
     fill(fileNameLine, 'Name your file: ', el('b', {}, owner, ` - ${challenge}`));
   }
 
-  function renderDayChip({ phase, settings }) {
-    if (phase.status === 'before') dayChip.textContent = `Starts ${shortDate(settings.start_date)}`;
-    else if (phase.status === 'after') dayChip.textContent = 'Complete';
-    else dayChip.textContent = `Day ${formatNumber(phase.day_number)} of ${phase.total_days}`;
-  }
-
   function update() {
     const { state, me } = store;
-    renderDayChip(state);
+    dayChip.textContent = challengeDayLabel(state);
     if (state.settings.why_text !== whyKey) {
       whyKey = state.settings.why_text;
       fill(whySlot, whySection(whyKey));

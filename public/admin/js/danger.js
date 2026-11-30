@@ -3,11 +3,23 @@
 import { api } from './api.js';
 import { confirmAction } from './dialog.js';
 import { fill, h } from './dom.js';
-import { formatNumber, plural } from './format.js';
+import { plural } from './format.js';
 import { getOverview, setOverview } from './store.js';
 import { busyWhile, button, linkButton, toast } from './ui.js';
 
 const RESET_WORD = 'RESET';
+
+const COPY = {
+  lead: 'Rarely needed. The two resets cannot be undone, so each one asks you to type a word first.',
+  recompute: "Adds up every participant's points, days and streaks again from their saved check-ins. "
+    + 'Nothing is deleted and nothing changes unless a total was wrong.',
+  recomputeWhen: 'This already happens by itself whenever a check-in or an activity changes. '
+    + 'Use it only if a number on the leaderboard looks off.',
+  resetCheckins: "Deletes every check-in and sets everyone's points, streaks and tracker points back to zero. "
+    + 'The participants stay, and so do their uploaded files. For wiping test entries before the real start.',
+  resetParticipants: 'Deletes every participant together with their check-ins and uploaded files, and signs everyone out. '
+    + 'Activities and settings stay. For starting a brand-new challenge with an empty leaderboard.',
+};
 
 let nodes;
 
@@ -38,18 +50,23 @@ function tally({ users, uploads, stats }) {
   };
 }
 
+function loggedActivities(count) {
+  return plural(count.activities, 'logged activity', 'logged activities');
+}
+
 async function resetCheckins() {
   const count = tally(getOverview());
+  const credited = `the ${plural(count.creditedPoints, 'tracker point')} you credited by hand to `
+    + `${plural(count.creditedPeople, 'person', 'people')}, and their notes`;
   const done = await confirmAction({
     eyebrow: 'Reset check-ins',
     title: 'Delete every check-in?',
     body: [
       h('p', null, h('b', null, 'This permanently deletes:')),
       listOf([
-        `every check-in: ${plural(count.activities, 'logged activity', 'logged activities')} from ${plural(count.peopleWithCheckins, 'person', 'people')}`,
+        `every check-in: ${loggedActivities(count)} from ${plural(count.peopleWithCheckins, 'person', 'people')}`,
         "everyone's points, days and streaks, which all go back to zero",
-        count.creditedPoints > 0
-          && `the ${plural(count.creditedPoints, 'tracker point')} you credited by hand to ${plural(count.creditedPeople, 'person', 'people')}, and their notes`,
+        count.creditedPoints > 0 && credited,
       ]),
       h('p', null, h('b', null, 'It keeps: '),
         `all ${plural(count.people, 'participant')} and their sign-ins, ${plural(count.files, 'uploaded file')}, your activities and your settings.`),
@@ -71,8 +88,8 @@ async function resetParticipants() {
       h('p', null, h('b', null, 'This permanently deletes:')),
       listOf([
         `all ${plural(count.people, 'participant')}, who would each have to join again`,
-        `every check-in: ${plural(count.activities, 'logged activity', 'logged activities')}`,
-        `${plural(count.files, 'uploaded tracker file')}`,
+        `every check-in: ${loggedActivities(count)}`,
+        plural(count.files, 'uploaded tracker file'),
         "every participant's sign-in, on every device",
       ]),
       h('p', null, h('b', null, 'It keeps: '), 'your activities, your settings and your organizer password.'),
@@ -106,37 +123,29 @@ export function mount(root) {
   fill(root,
     h('header', { class: 'view-head' },
       h('h1', { class: 'view-title', id: 'title-danger' }, 'Danger zone'),
-      h('p', { class: 'view-lead' }, 'Rarely needed. The two resets cannot be undone, so each one asks you to type a word first.')),
+      h('p', { class: 'view-lead' }, COPY.lead)),
     zone({
       title: "Recalculate everyone's totals",
-      text: [
-        h('p', null, "Adds up every participant's points, days and streaks again from their saved check-ins. Nothing is deleted and nothing changes unless a total was wrong."),
-        h('p', { class: 'hint' }, 'This already happens by itself whenever a check-in or an activity changes. Use it only if a number on the leaderboard looks off.'),
-      ],
+      text: [h('p', null, COPY.recompute), h('p', { class: 'hint' }, COPY.recomputeWhen)],
       action: button('Recalculate totals', { class: 'btn-ghost', onClick: (event) => recompute(event.currentTarget) }),
     }),
     zone({
       danger: true,
       title: 'Reset check-ins',
-      text: [
-        h('p', null, "Deletes every check-in and sets everyone's points, streaks and tracker points back to zero. The participants stay, and so do their uploaded files. For wiping test entries before the real start."),
-        nodes.checkinsFacts,
-      ],
+      text: [h('p', null, COPY.resetCheckins), nodes.checkinsFacts],
       action: button('Reset check-ins…', { class: 'btn-danger-outline', onClick: resetCheckins }),
     }),
     zone({
       danger: true,
       title: 'Reset participants',
-      text: [
-        h('p', null, 'Deletes every participant together with their check-ins and uploaded files, and signs everyone out. Activities and settings stay. For starting a brand-new challenge with an empty leaderboard.'),
-        nodes.participantsFacts,
-      ],
+      text: [h('p', null, COPY.resetParticipants), nodes.participantsFacts],
       action: button('Reset participants…', { class: 'btn-danger-outline', onClick: resetParticipants }),
     }));
 }
 
 export function render(data) {
   const count = tally(data);
-  nodes.checkinsFacts.textContent = `Right now: ${plural(count.activities, 'logged activity', 'logged activities')} from ${plural(count.peopleWithCheckins, 'person', 'people')}.`;
-  nodes.participantsFacts.textContent = `Right now: ${plural(count.people, 'participant')}, ${formatNumber(count.activities)} logged ${count.activities === 1 ? 'activity' : 'activities'} and ${plural(count.files, 'uploaded file')}.`;
+  nodes.checkinsFacts.textContent = `Right now: ${loggedActivities(count)} from ${plural(count.peopleWithCheckins, 'person', 'people')}.`;
+  nodes.participantsFacts.textContent = `Right now: ${plural(count.people, 'participant')}, ${loggedActivities(count)} `
+    + `and ${plural(count.files, 'uploaded file')}.`;
 }

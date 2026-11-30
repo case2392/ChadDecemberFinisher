@@ -17,7 +17,7 @@ function describeDay(date, days, state) {
       label: `${name}: ${plural(logged.points, 'point')}`,
     };
   }
-  const isAhead = state.phase.status === 'before' || date > state.phase.today;
+  const isAhead = !state.phase.checkins_open || date > state.phase.today;
   return { className: isAhead ? 'fut' : 'pre', label: isAhead ? name : `${name}: nothing logged` };
 }
 
@@ -37,7 +37,8 @@ export function createProfileSheet() {
   }
 
   function renderLoading() {
-    fill(body, header('Profile'), el('p', { class: 'sheet-loading', role: 'status' }, el('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Loading…'));
+    fill(body, header('Profile'),
+      el('p', { class: 'sheet-loading', role: 'status' }, el('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Loading…'));
   }
 
   function renderError(userId, error) {
@@ -57,7 +58,7 @@ export function createProfileSheet() {
         el('span', { class: isYou ? 'avatar is-you' : 'avatar', 'aria-hidden': 'true' }, initialOf(user.name)),
         el('div', { class: 'ident-text' }, el('strong', {}, user.name), el('span', {}, joined))),
       user.goal && el('p', { class: 'sheet-goal' }, el('small', {}, 'Goal'), user.goal),
-      statTiles(user, { showRank: state.phase.status !== 'before' }),
+      statTiles(user, { showRank: state.phase.checkins_open }),
       user.bonus_points > 0 && el('p', { class: 'bonus-note' }, `Score ${bonusSentence(user.bonus_points)}.`),
       buildCalendar({
         startDate: state.settings.start_date,

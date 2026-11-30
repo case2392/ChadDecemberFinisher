@@ -36,6 +36,16 @@ export function createField({ id, label, note = null, hint = null, multiline = f
   return { root, control, setError, get value() { return control.value; }, set value(text) { control.value = text; } };
 }
 
+/** Attributes of an email field: the right keyboard, no auto-capitals, and a name password managers recognise. */
+export const EMAIL_INPUT = {
+  type: 'email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', maxlength: 120, required: true,
+};
+
+/** Attributes of a PIN field: masked, numeric keypad, and `new-password` or `current-password` for password managers. */
+export function pinInput(autocomplete) {
+  return { type: 'password', inputmode: 'numeric', pattern: '[0-9]*', autocomplete, maxlength: 8, class: 'pin', required: true };
+}
+
 /** PIN fields accept digits only, whatever the keyboard offers. */
 export function digitsOnly(field) {
   field.control.addEventListener('input', () => {

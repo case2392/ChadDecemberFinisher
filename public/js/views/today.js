@@ -3,12 +3,16 @@
 // move when they toggle, and every change is saved in the background by the saver.
 
 import { el, fill, icon, svgEl } from '../dom.js';
+import { fitText, refitOnResize } from '../fit.js';
 import {
-  addDays, dateRange, diffDays, formatNumber, kickoffParts, longDate, plural, relativeDay, shortDate, weekdayDate, weekdayName,
+  addDays, dateRange, diffDays, formatNumber, longDate, openingParts, plural, relativeDay, shortDate, weekdayDate, weekdayName,
 } from '../format.js';
+import { buildStartLine, fitStartLine } from '../startline.js';
 import { statTiles } from '../stats.js';
 import { store } from '../store.js';
-import { TIER_KEYS, badgeText, groupByTier, hasMixedPoints, monthScope, pointsEach, weekIndexOf } from '../tiers.js';
+import {
+  TIER_KEYS, badgeText, groupByTier, hasMixedPoints, monthScope, monthlyTierNames, pointsEach, weekIndexOf,
+} from '../tiers.js';
 import { toast } from '../toast.js';
 
 const RING_RADIUS = 52;
@@ -16,6 +20,9 @@ const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 const CELEBRATION_MS = 2300;
 const CONFETTI_PIECES = 14;
 const STANDING_NOTE = 'This challenge is for everyone. Adapt any activity to your ability.';
+const DATE_TITLE_SIZE = { minSize: 30, maxSize: 51 };
+/** Someone who tapped this recently is in the middle of logging a day. */
+const MID_ENTRY_MS = 120_000;
 
 function ringGap(segments) {
   if (segments <= 1) return 0;
@@ -60,7 +67,7 @@ function buildRing(segments) {
 function tierHeading(tier, date, state) {
   const { phase, settings } = state;
   if (tier === 'daily') return 'Daily';
-  if (tier === 'monthly') return 'This month';
+  if (tier === 'monthly') return monthlyTierNames(settings).heading;
   const week = phase.weeks[weekIndexOf(date, settings.start_date)];
   return week && week.index !== phase.week_index ? `Week of ${dateRange(week.start, week.end)}` : 'This week';
 }
@@ -84,6 +91,9 @@ export function createTodayView({ saver, openDate }) {
   let parts = null;
   let statusKey = '';
   let celebration = null;
+  let seenToday = null;
+  let lastTapAt = 0;
+  let opensLine = null;
   const savedThisVisit = new Set();
 
   // ---------------------------------------------------------------- reading the data
@@ -108,6 +118,19 @@ export function createTodayView({ saver, openDate }) {
       if (tickedOn(other).has(activity.id)) return other;
     }
     return null;
+  }
+
+  /**
+   * Midnight passed while this view was open. Someone in the middle of logging stays on
+   * the day they were filling in (and is told so); otherwise the view moves to the new day.
+   */
+  function crossMidnight(phase) {
+    const midEntry = Date.now() - lastTapAt < MID_ENTRY_MS && phase.editable_dates.includes(selectedDate);
+    if (midEntry) {
+      toast(`It is past midnight. You are still logging ${weekdayDate(selectedDate)}; switch to Today when you are done.`);
+    } else {
+      selectedDate = null;
+    }
   }
 
   function pickDate(phase) {
@@ -135,16 +158,15 @@ export function createTodayView({ saver, openDate }) {
   }
 
   function renderPreview(state) {
-    const { day, time, zone } = kickoffParts(state);
     const groups = groupByTier(state.activities);
+    opensLine = buildStartLine('Check-ins open', openingParts(state));
     root.className = 'view view-today';
     fill(root,
       el('header', { class: 'page-head' }, el('h1', { class: 'page-title' }, 'Get ready'), el('span', { class: 'daychip' }, 'Preview')),
-      el('p', { class: 'startline today-notice' },
-        el('span', { class: 'startline-day' }, `Starts ${day}`), ' ',
-        el('span', { class: 'startline-time' }, `at ${time} ${zone}`)),
+      el('div', { class: 'today-notice' }, opensLine),
       el('p', { class: 'quiet today-notice' }, `Here is what you will tick off each day. ${STANDING_NOTE}`),
       TIER_KEYS.filter((tier) => groups[tier].length > 0).map((tier) => previewTier(tier, groups[tier], state)));
+    fitStartLine(opensLine);
   }
 
   function renderFinal(state) {
@@ -157,7 +179,7 @@ export function createTodayView({ saver, openDate }) {
     root.className = 'view view-today';
     fill(root,
       el('header', { class: 'page-head' }, el('h1', { class: 'page-title' }, 'Finished'), el('span', { class: 'daychip' }, 'Check-ins closed')),
-      el('div', { class: 'ident' }, el('div', { class: 'ident-text' }, el('strong', {}, `${name} ended on ${longDate(settings.end_date)}.`), el('span', {}, summary))),
+      el('div', { class: 'final-note' }, el('strong', {}, `${name} ended on ${longDate(settings.end_date)}.`), el('p', {}, summary)),
       statTiles(user),
       el('div', { class: 'cta' },
         el('a', { class: 'btn btn-primary', href: '#board' }, el('span', {}, 'Final leaderboard'), icon('arrow')),
@@ -188,6 +210,31 @@ export function createTodayView({ saver, openDate }) {
         'aria-pressed': String(date === selectedDate),
         onclick: () => selectDate(date),
       }, dayLabel(date, phase))));
+  }
+
+  /** One day needs no switcher; two sit beside the save state; more get a row of their own. */
+  function barClass(dayCount) {
+    if (dayCount === 1) return 'today-bar';
+    return dayCount === 2 ? 'today-bar has-seg' : 'today-bar has-seg has-many';
+  }
+
+  /** "Thursday, / Dec 10", with the other pickable days as invisible stand-ins that hold the size. */
+  function dateTitle(phase) {
+    const lines = (date) => [`${weekdayName(date)},`, el('br'), shortDate(date)];
+    const others = phase.editable_dates.filter((date) => date !== selectedDate);
+    return el('h1', { class: 'page-title today-date' },
+      el('span', {}, lines(selectedDate)),
+      others.map((date) => el('span', { 'aria-hidden': 'true' }, lines(date))));
+  }
+
+  function fitDateTitle() {
+    if (!parts?.dateTitle.isConnected) return;
+    for (const day of parts.dateTitle.children) fitText(day, DATE_TITLE_SIZE);
+  }
+
+  function fitHeadlines() {
+    fitDateTitle();
+    fitStartLine(opensLine);
   }
 
   function selectDate(date) {
@@ -251,7 +298,6 @@ export function createTodayView({ saver, openDate }) {
   function renderCheckin(state) {
     const { phase } = state;
     const groups = groupByTier(state.activities);
-    const [weekday, monthDay] = [weekdayName(selectedDate), shortDate(selectedDate)];
     const dayNumber = diffDays(selectedDate, state.settings.start_date) + 1;
     parts = {
       rows: new Map(),
@@ -260,6 +306,7 @@ export function createTodayView({ saver, openDate }) {
       points: el('b', {}),
       saveSlot: el('div', { class: 'save-slot', role: 'status', 'aria-live': 'polite' }),
       announcer: el('p', { class: 'sr-only', role: 'status' }),
+      dateTitle: dateTitle(phase),
     };
     statusKey = '';
 
@@ -269,10 +316,10 @@ export function createTodayView({ saver, openDate }) {
         el('header', { class: 'today-head' },
           el('div', { class: 'today-title' },
             el('p', { class: 'daychip' }, `Day ${dayNumber} of ${phase.total_days}`),
-            el('h1', { class: 'page-title' }, `${weekday},`, el('br'), monthDay),
+            parts.dateTitle,
             el('p', { class: 'today-pts' }, parts.points, el('span', {}, pointsCaption(selectedDate, phase)))),
           parts.ring.root),
-        el('div', { class: phase.editable_dates.length > 1 ? 'today-bar has-seg' : 'today-bar' }, dateSwitcher(phase), parts.saveSlot),
+        el('div', { class: barClass(phase.editable_dates.length) }, dateSwitcher(phase), parts.saveSlot),
         el('p', { class: 'quiet' }, STANDING_NOTE),
         lastCallNotice(state),
         parts.announcer),
@@ -328,6 +375,7 @@ export function createTodayView({ saver, openDate }) {
   function commit(next) {
     const dailyIds = dailyIdsOf(store.state);
     const wasFull = isFullHouse(tickedOn(selectedDate), dailyIds);
+    lastTapAt = Date.now();
     saver.set(selectedDate, next);
     if (!wasFull && isFullHouse(next, dailyIds)) celebrate(dailyIds.length);
   }
@@ -364,7 +412,8 @@ export function createTodayView({ saver, openDate }) {
       piece.style.setProperty('--spin', `${index % 2 === 0 ? 220 : -260}deg`);
       return piece;
     });
-    celebration = el('div', { class: 'celebrate', 'aria-hidden': 'true' }, pieces, el('b', {}, 'Perfect day'), el('span', {}, `${dailyCount} of ${dailyCount} daily`));
+    celebration = el('div', { class: 'celebrate', 'aria-hidden': 'true' },
+      pieces, el('b', {}, 'Perfect day'), el('span', {}, `${dailyCount} of ${dailyCount} daily`));
     document.body.append(celebration);
     const shown = celebration;
     setTimeout(() => shown.remove(), CELEBRATION_MS);
@@ -379,8 +428,8 @@ export function createTodayView({ saver, openDate }) {
     if (!store.me) return;
     const { state } = store;
     const { phase } = state;
-    if (phase.status === 'before') {
-      const key = JSON.stringify(['preview', phase.starts_at, phase.timezone_label, state.activities]);
+    if (!phase.checkins_open) {
+      const key = JSON.stringify(['preview', phase.checkins_open_at, phase.timezone_label, state.activities]);
       if (key !== structureKey) renderPreview(state);
       structureKey = key;
       return;
@@ -390,22 +439,34 @@ export function createTodayView({ saver, openDate }) {
       renderFinal(state);
       return;
     }
+    if (seenToday && seenToday !== phase.today) crossMidnight(phase);
+    seenToday = phase.today;
     selectedDate = pickDate(phase);
     const locks = state.activities.map((activity) => lockedOn(activity, selectedDate));
     const key = JSON.stringify(['checkin', selectedDate, phase.today, phase.status, phase.editable_dates, phase.week_index, state.activities, locks]);
-    if (key !== structureKey) renderCheckin(state);
+    if (key !== structureKey) {
+      renderCheckin(state);
+      fitDateTitle();
+    }
     structureKey = key;
     syncTicks(state);
     syncStatus();
   }
 
   const stopListening = saver.subscribe(update);
+  const stopFitting = refitOnResize(root, fitHeadlines);
 
   return {
     el: root,
     update,
+    /** "#today/2026-12-09" opens that day; plain "#today" goes back to the default. */
+    onRoute(route) {
+      saver.flush();
+      selectedDate = route.extra ?? null;
+    },
     destroy() {
       stopListening();
+      stopFitting();
       celebration?.remove();
       saver.flush();
     },

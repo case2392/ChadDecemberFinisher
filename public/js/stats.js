@@ -15,7 +15,7 @@ function tile(label, figure, { roomFor, key = false, before = null, after = null
 
 /**
  * `user` is any API user shape with points, rank, days, streak and best_streak.
- * `showRank` is false before the kickoff, when everyone would read "#1".
+ * `showRank` is false before check-ins open, when everyone would read "#1".
  */
 export function statTiles(user, { showRank = true } = {}) {
   const flame = icon('flame', user.streak > 0 ? 'flame' : 'flame is-out');

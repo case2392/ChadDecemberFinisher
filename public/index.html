@@ -17,6 +17,28 @@
 <link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/styles.css">
 <script type="module" src="/app.js"></script>
+<!-- Every module app.js loads, so the browser fetches them together rather than layer by layer. -->
+<link rel="modulepreload" href="/js/api.js">
+<link rel="modulepreload" href="/js/calendar.js">
+<link rel="modulepreload" href="/js/checkin-saver.js">
+<link rel="modulepreload" href="/js/dom.js">
+<link rel="modulepreload" href="/js/fit.js">
+<link rel="modulepreload" href="/js/format.js">
+<link rel="modulepreload" href="/js/forms.js">
+<link rel="modulepreload" href="/js/lockup.js">
+<link rel="modulepreload" href="/js/startline.js">
+<link rel="modulepreload" href="/js/stats.js">
+<link rel="modulepreload" href="/js/store.js">
+<link rel="modulepreload" href="/js/ticker.js">
+<link rel="modulepreload" href="/js/tiers.js">
+<link rel="modulepreload" href="/js/toast.js">
+<link rel="modulepreload" href="/js/why.js">
+<link rel="modulepreload" href="/js/views/auth.js">
+<link rel="modulepreload" href="/js/views/board.js">
+<link rel="modulepreload" href="/js/views/me.js">
+<link rel="modulepreload" href="/js/views/profile.js">
+<link rel="modulepreload" href="/js/views/rules.js">
+<link rel="modulepreload" href="/js/views/today.js">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -46,7 +68,7 @@
 </svg>
 
 <header class="masthead">
-  <a class="brand" href="#board"><span data-brand-title>December Finisher</span><span class="brand-sub" data-brand-subtitle></span></a>
+  <a class="brand" href="#board"><span data-brand-title>December Finisher</span> <span class="brand-sub" data-brand-subtitle></span></a>
   <nav class="tabbar" aria-label="Main">
     <a class="tab" data-tab="today" href="#today"><span class="tab-ic"><svg class="ic" aria-hidden="true"><use href="#i-today"/></svg></span><span>Today</span></a>
     <a class="tab" data-tab="board" href="#board"><span class="tab-ic"><svg class="ic" aria-hidden="true"><use href="#i-board"/></svg></span><span>Leaderboard</span></a>

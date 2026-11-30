@@ -29,7 +29,12 @@ const connectionSlot = el('div', {});
 notices.append(announcementSlot, connectionSlot);
 
 const profileSheet = createProfileSheet();
+/** The view on screen: `{ name, view }`. */
 let current = null;
+/**
+ * Where to go the moment the next sign-in or sign-out comes through, as
+ * `{ signedIn, hash }`, so that the change of account and of view happen in one render.
+ */
 let landing = null;
 let lastRefreshAt = 0;
 
@@ -93,12 +98,13 @@ function navigate(route) {
 }
 
 async function handleSignOut() {
+  landing = { signedIn: false, hash: 'board' };
   try {
     await saver.flush();
     await signOut();
     toast('You are signed out.');
-    navigate('board');
   } catch (error) {
+    landing = null;
     toast(error.message, { error: true });
   }
 }
@@ -121,7 +127,7 @@ function createView(route) {
     case 'today': return createTodayView({ saver, openDate: route.extra });
     case 'me': return createMeView({ navigate, signOut: handleSignOut });
     case 'rules': return createRulesView();
-    case 'auth': return createAuthView({ mode: route.mode, landAfterSignIn: (target) => { landing = target; } });
+    case 'auth': return createAuthView({ mode: route.mode, landAfterSignIn: (hash) => { landing = hash ? { signedIn: true, hash } : null; } });
     default: return createBoardView({ openProfile: profileSheet.open });
   }
 }
@@ -143,25 +149,32 @@ function renderChrome(route) {
   }
 }
 
-function render({ routeChanged = false } = {}) {
-  // A join or sign-in that just succeeded goes to its landing view in the same pass.
-  if (landing && store.me) {
-    if (location.hash !== `#${landing}`) history.replaceState(null, '', `#${landing}`);
+/**
+ * Brings the page in line with the address and the store. `addressChanged` is true when
+ * the person navigated, as opposed to fresh data arriving for the view they are on.
+ */
+function render({ addressChanged = false } = {}) {
+  let moved = addressChanged;
+  if (landing && (store.me !== null) === landing.signedIn) {
+    history.replaceState(null, '', `#${landing.hash}`);
     landing = null;
-    routeChanged = true;
+    moved = true;
   }
   const route = resolveRoute();
-  const key = `${route.view}:${route.mode ?? ''}:${route.extra ?? ''}`;
+  const isFirstRender = current === null;
   renderChrome(route);
-  if (!current || current.key !== key) {
+  if (current?.name !== route.view) {
     current?.view.destroy();
-    current = { key, view: createView(route) };
+    current = { name: route.view, view: createView(route) };
     fill(main, current.view.el);
-    routeChanged = true;
+    moved = true;
+  } else if (moved) {
+    current.view.onRoute?.(route);
   }
   current.view.update();
-  if (routeChanged) {
+  if (moved && !isFirstRender) {
     window.scrollTo(0, 0);
+    // Keyboard and screen-reader users continue from the top of the new view.
     main.focus({ preventScroll: true });
   }
 }
@@ -231,28 +244,37 @@ let boundaryTimer = null;
 let boundaryRetries = 0;
 let watchedBoundary = null;
 
+/** The next moment at which the page has to change by itself, as epoch milliseconds, or null. */
+function nextBoundary(phase) {
+  const moments = [];
+  if (!phase.checkins_open) moments.push(phase.checkins_open_at);
+  if (phase.status === 'before') moments.push(phase.starts_at);
+  if (phase.status === 'live') moments.push(phase.ends_at);
+  return moments.length > 0 ? Math.min(...moments.map((moment) => Date.parse(moment))) : null;
+}
+
 /**
- * The kickoff and the end are the two moments the page must change by itself: when one
- * passes while the page is open, the state is fetched again so the ticker appears (or
- * freezes) without a reload. If the server still reports the old phase, ask again shortly.
+ * Check-ins opening, the kickoff and the end are the moments the page must change by
+ * itself: when one passes while the page is open, the state is fetched again so the
+ * check-in unlocks or the ticker appears (or freezes) without a reload. If the server
+ * does not report the change yet, ask again shortly.
  */
 function watchPhaseBoundary() {
   clearTimeout(boundaryTimer);
-  const { phase } = store.state;
-  const boundary = phase.status === 'before' ? phase.starts_at : phase.status === 'live' ? phase.ends_at : null;
+  const boundary = nextBoundary(store.state.phase);
   if (boundary !== watchedBoundary) {
     watchedBoundary = boundary;
     boundaryRetries = 0;
   }
-  if (!boundary) return;
-  const remaining = Date.parse(boundary) - now();
+  if (boundary === null) return;
+  const remaining = boundary - now();
   let wait = Math.min(remaining + 250, LONGEST_TIMER_MS);
   if (remaining <= 0) {
     wait = BOUNDARY_RETRY_MS[Math.min(boundaryRetries, BOUNDARY_RETRY_MS.length - 1)];
     boundaryRetries += 1;
   }
   boundaryTimer = setTimeout(() => {
-    if (Date.parse(boundary) - now() <= 0) refreshState();
+    if (boundary - now() <= 0) refreshState();
     else watchPhaseBoundary();
   }, wait);
 }
@@ -291,7 +313,12 @@ async function start() {
   subscribe(onStoreChange);
   onStoreChange();
 
-  window.addEventListener('hashchange', () => render({ routeChanged: true }));
+  window.addEventListener('hashchange', () => render({ addressChanged: true }));
+  // The address hash is the route, so "skip to content" moves focus without touching it.
+  document.querySelector('.skip-link').addEventListener('click', (event) => {
+    event.preventDefault();
+    main.focus();
+  });
   window.addEventListener('focus', () => refresh());
   window.addEventListener('online', () => {
     refresh({ force: true });

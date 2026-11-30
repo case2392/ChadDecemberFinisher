@@ -131,7 +131,7 @@ function rowActions(user) {
 
 function row(user, { phase, settings }) {
   const loggedToday = user.last_date === phase.today;
-  return h('tr', { class: user.locked ? 'is-locked' : null, dataset: { userId: user.id } },
+  return h('tr', { dataset: { userId: user.id } },
     h('td', { class: 'c-rank num' }, user.rank),
     h('td', { class: 'c-name' },
       h('span', { class: 'cell-clip', title: user.name }, user.name),

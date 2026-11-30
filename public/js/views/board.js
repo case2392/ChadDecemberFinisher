@@ -3,8 +3,9 @@
 // thing anyone sees when the link is shared, and it refreshes itself in place.
 
 import { el, fill, icon, initialOf, scrollToElement } from '../dom.js';
+import { refitOnResize } from '../fit.js';
 import {
-  dateOfInstant, dateRange, formatNumber, formatTally, kickoffSentence, plural, shortDate, timeAgo,
+  dateOfInstant, dateRange, formatNumber, formatTally, openingSentence, plural, shortDate, timeAgo,
 } from '../format.js';
 import { buildLockup, fitLockup } from '../lockup.js';
 import { now, store } from '../store.js';
@@ -14,7 +15,9 @@ import { whySection } from '../why.js';
 const TOOLS_MIN_PARTICIPANTS = 8;
 const FEED_PREVIEW_LENGTH = 8;
 const PODIUM_SIZE = 3;
-const LONG_SCORE_DIGITS = 4;
+/** Characters that fit in a hero stat tile, and on a podium block, at full size. */
+const STAT_ROOM = 4;
+const PODIUM_ROOM = 3;
 
 const POD_CLASSES = ['pod pod-1', 'pod pod-2', 'pod pod-3'];
 
@@ -71,9 +74,10 @@ export function createBoardView({ openProfile }) {
   let whyKey = null;
   let lockup = null;
   let feedExpanded = false;
-  const resizeWatcher = new ResizeObserver(() => lockup && fitLockup(lockup));
-  resizeWatcher.observe(hero);
-  document.fonts.ready.then(() => lockup && fitLockup(lockup));
+  const stopFitting = refitOnResize(hero, () => {
+    if (lockup) fitLockup(lockup);
+    ticker.fit();
+  });
 
   // ---------------------------------------------------------------- hero
 
@@ -92,17 +96,28 @@ export function createBoardView({ openProfile }) {
   }
 
   function renderStats({ stats: figures }) {
-    const stat = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, formatTally(value)));
+    const stat = (label, value) => {
+      const figure = formatTally(value);
+      return el('div', { class: figure.length > STAT_ROOM ? 'is-long' : null }, el('dt', {}, label), el('dd', {}, figure));
+    };
     fill(stats,
       stat('Participants', figures.participants),
       stat('Check-ins today', figures.checkins_today),
       stat('Activities logged', figures.total_activities));
   }
 
-  function renderCta() {
+  /** The main button: join or check in while that is possible, results or sign-in once check-ins have closed. */
+  function primaryAction({ phase }) {
     const signedIn = store.me !== null;
+    const closed = phase.status === 'after' && phase.editable_dates.length === 0;
+    if (closed) return signedIn ? { href: '#today', label: 'My results' } : { href: '#me', label: 'Sign in' };
+    return { href: '#today', label: signedIn ? 'Check in' : 'Join / Check in' };
+  }
+
+  function renderCta(state) {
+    const { href, label } = primaryAction(state);
     fill(cta,
-      el('a', { class: 'btn btn-primary', href: '#today' }, el('span', {}, signedIn ? 'Check in' : 'Join / Check in'), icon('arrow')),
+      el('a', { class: 'btn btn-primary', href }, el('span', {}, label), icon('arrow')),
       el('div', { class: 'cta-row' },
         el('button', { class: 'btn btn-ghost', type: 'button', onclick: showBoard }, 'Leaderboard'),
         el('a', { class: 'btn btn-ghost', href: '#rules' }, 'Rules')));
@@ -124,21 +139,26 @@ export function createBoardView({ openProfile }) {
 
   function renderMeta({ phase, stats: figures }) {
     const count = plural(figures.participants, 'participant');
-    if (phase.status === 'before') fill(boardMeta, el('i', { class: 'dot dot-quiet' }), `${formatNumber(figures.participants)} signed up`);
-    else if (phase.status === 'after') fill(boardMeta, el('i', { class: 'dot dot-quiet' }), `Final · ${count}`);
-    else fill(boardMeta, el('i', { class: 'dot' }), `Live · ${count}`);
+    if (phase.status === 'after') fill(boardMeta, el('i', { class: 'dot dot-quiet' }), `Final · ${count}`);
+    else if (phase.checkins_open) fill(boardMeta, el('i', { class: 'dot' }), `Live · ${count}`);
+    else fill(boardMeta, el('i', { class: 'dot dot-quiet' }), `${formatNumber(figures.participants)} signed up`);
+  }
+
+  /** What every button that opens someone's profile has in common. */
+  function profileButton(person, className, label) {
+    return { class: className, type: 'button', 'aria-label': label, dataset: { userId: person.id }, onclick: () => openProfile(person.id) };
   }
 
   function podiumItem(person, position, myId) {
     const isYou = person.id === myId;
-    const digits = String(person.points).length;
+    const score = formatTally(person.points);
     return el('li', { class: 'pod-slot' },
-      el('button', { class: POD_CLASSES[position], type: 'button', 'aria-label': rowLabel(person, isYou), dataset: { userId: person.id }, onclick: () => openProfile(person.id) },
+      el('button', profileButton(person, POD_CLASSES[position], rowLabel(person, isYou)),
         el('span', { class: 'pod-avatar' }, initialOf(person.name), el('i', {}, person.rank)),
         el('span', { class: 'pod-name' }, person.name),
         isYou && youTag(),
-        el('span', { class: digits >= LONG_SCORE_DIGITS ? 'pod-block is-long' : 'pod-block' },
-          el('b', {}, formatNumber(person.points)), el('small', {}, 'pts'))));
+        el('span', { class: score.length > PODIUM_ROOM ? 'pod-block is-long' : 'pod-block' },
+          el('b', {}, score), el('small', {}, 'pts'))));
   }
 
   function rankRow(person, leaderPoints, myId) {
@@ -147,7 +167,7 @@ export function createBoardView({ openProfile }) {
     const bar = el('i');
     bar.style.width = `${share.toFixed(1)}%`;
     return el('li', {},
-      el('button', { class: isYou ? 'rank is-you' : 'rank', type: 'button', 'aria-label': rowLabel(person, isYou), dataset: { userId: person.id }, onclick: () => openProfile(person.id) },
+      el('button', profileButton(person, isYou ? 'rank is-you' : 'rank', rowLabel(person, isYou)),
         el('span', { class: 'rank-n' }, person.rank),
         el('span', { class: 'rank-body' },
           el('span', { class: 'rank-name' }, el('span', {}, person.name), isYou && youTag(), person.logged_today && el('i', { class: 'dot' })),
@@ -161,7 +181,7 @@ export function createBoardView({ openProfile }) {
     const isYou = person.id === myId;
     const joined = `Joined ${shortDate(dateOfInstant(person.joined_at, timeZone))}`;
     return el('li', {},
-      el('button', { class: isYou ? 'rank is-roster is-you' : 'rank is-roster', type: 'button', 'aria-label': `${person.name}, ${joined}. Open profile.`, dataset: { userId: person.id }, onclick: () => openProfile(person.id) },
+      el('button', profileButton(person, isYou ? 'rank is-roster is-you' : 'rank is-roster', `${person.name}, ${joined}. Open profile.`),
         el('span', { class: 'rank-mini' }, initialOf(person.name)),
         el('span', { class: 'rank-body' },
           el('span', { class: 'rank-name' }, el('span', {}, person.name), isYou && youTag()),
@@ -169,7 +189,7 @@ export function createBoardView({ openProfile }) {
   }
 
   function emptyBoard(state) {
-    const before = state.phase.status === 'before';
+    const before = !state.phase.checkins_open;
     const canJoin = state.settings.registration_open && !store.me;
     return el('div', { class: 'empty' },
       el('p', { class: 'empty-title' }, before ? 'Be the first one in.' : 'The board is wide open.'),
@@ -178,9 +198,7 @@ export function createBoardView({ openProfile }) {
   }
 
   function rosterNote(state) {
-    if (state.phase.status === 'before') {
-      return `Check-ins open ${kickoffSentence(state)}. Here's who is in so far.`;
-    }
+    if (!state.phase.checkins_open) return `Check-ins open ${openingSentence(state)}. Here's who is in so far.`;
     return 'No points on the board yet. The first check-ins will show up here.';
   }
 
@@ -291,7 +309,7 @@ export function createBoardView({ openProfile }) {
     renderHeroSub(state);
     ticker.update(state);
     renderStats(state);
-    renderCta();
+    renderCta(state);
     renderWhy(state);
     renderBoard(state);
     renderFeed(state);
@@ -302,7 +320,7 @@ export function createBoardView({ openProfile }) {
     update,
     destroy() {
       ticker.destroy();
-      resizeWatcher.disconnect();
+      stopFitting();
     },
   };
 }

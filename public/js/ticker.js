@@ -1,12 +1,13 @@
 // The hero's centrepiece: time elapsed since the kickoff, in four tiles.
 //
 // There is no countdown anywhere. Before the kickoff the tiles are replaced by one
-// static line saying when it starts. Every reading is derived from timestamps
+// static line saying when it kicks off. Every reading is derived from timestamps
 // (server clock minus the kickoff), never by counting ticks, so the tiles are right
 // again the moment a backgrounded tab comes back.
 
 import { el, fill } from './dom.js';
 import { kickoffParts, plural } from './format.js';
+import { buildStartLine, fitStartLine } from './startline.js';
 import { now } from './store.js';
 
 const SECOND = 1000;
@@ -58,20 +59,20 @@ export function createTicker() {
   let digits = {};
   let spoken = null;
   let spokenMinute = -1;
+  let startLine = null;
 
   function buildBefore() {
-    const { day, time, zone } = kickoffParts(state);
+    startLine = buildStartLine('Kicks off', kickoffParts(state));
     root.setAttribute('aria-label', 'Kickoff');
     fill(
       root,
       el('div', { class: 'elapsed-head' },
         el('span', { class: 'caps' }, 'Kickoff'),
         state.settings.registration_open && el('span', { class: 'live' }, el('i'), 'Sign-ups open')),
-      el('p', { class: 'startline' },
-        el('span', { class: 'startline-day' }, `Starts ${day}`),
-        ' ',
-        el('span', { class: 'startline-time' }, `at ${time} ${zone}`)),
+      startLine,
+      state.phase.checkins_open && el('p', { class: 'openline' }, el('i', { class: 'dot' }), 'Check-ins are open.'),
     );
+    fitStartLine(startLine);
   }
 
   function buildTiles() {
@@ -87,6 +88,7 @@ export function createTicker() {
     }
     spoken = el('p', { class: 'sr-only' });
     spokenMinute = -1;
+    startLine = null;
     fill(
       root,
       el('div', { class: 'elapsed-head' },
@@ -133,7 +135,7 @@ export function createTicker() {
     state = nextState;
     const { phase, settings } = state;
     const key = [phase.status, phase.day_number, phase.total_days, phase.starts_at, phase.ends_at,
-      settings.timezone, phase.timezone_label, settings.registration_open].join('|');
+      phase.checkins_open, settings.timezone, phase.timezone_label, settings.registration_open].join('|');
     if (key !== layoutKey) {
       layoutKey = key;
       if (phase.status === 'before') buildBefore();
@@ -147,6 +149,10 @@ export function createTicker() {
   return {
     el: root,
     update,
+    /** Re-sizes the static line after the column changed width. */
+    fit() {
+      fitStartLine(startLine);
+    },
     destroy() {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', tick);

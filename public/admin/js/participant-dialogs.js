@@ -195,12 +195,12 @@ function showNewPin(user, pin) {
     title: user.name,
     body: [
       notice('ok', h('p', null, 'Done. The old PIN no longer works and they have been signed out on every device.')),
-      h('div', { class: 'pin-show' }, pinField, copyButton('Copy PIN', () => pin, pinField)),
+      h('div', { class: 'pin-show' }, pinField, copyButton('Copy PIN', pin, pinField)),
       h('p', { class: 'hint' }, 'This is the only time the PIN is shown. If it gets lost, simply reset it again.'),
       h('div', { class: 'field pin-message' },
         h('label', { for: message.id }, `A message you can send to ${user.name}`),
         message,
-        h('div', { class: 'field-tools' }, copyButton('Copy message', () => text, message))),
+        h('div', { class: 'field-tools' }, copyButton('Copy message', text, message))),
     ],
     footer: h('button', { type: 'button', class: 'btn btn-primary', onClick: () => dialog.close() }, h('span', null, 'Done')),
   });

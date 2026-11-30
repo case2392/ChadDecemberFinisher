@@ -313,7 +313,11 @@ When `TEST_MODE` is not `"1"` the header is ignored.
   },
   "activities": [ { "id": 1, "tier": "daily", "label": "…", "points": 1, "sort": 1 } ],  // active only, by tier then sort
   "scoring": { "max_points": 441, "daily_count": 11, "weekly_count": 6, "monthly_count": 2,
-               "daily_points_per_day": 11 },
+               "daily_points_per_day": 11,
+               // the three parts of max_points, so the UI can show the working:
+               "max_daily": 341,     // sum of daily points × challenge days
+               "max_weekly": 90,     // sum of weekly points × challenge weeks
+               "max_monthly": 10 },  // sum of monthly points
   "stats": { "participants": 12, "checkins_today": 7, "total_activities": 431 },
   "leaderboard": [
     { "rank": 1, "id": 4, "name": "Sam", "goal": "", "points": 120, "bonus_points": 0,
@@ -561,7 +565,11 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        day (`timezone_label`) and you can still fill in the previous `grace_days` day(s);
        "11 daily activities — 1 point each, every day"; "6 weekly activities — 3 points
        each, once per week (Dec 1–7, 8–14, 15–21, 22–28, 29–31)"; "2 once-this-month
-       activities — 5 points each, once in December"; maximum possible score. When
+       activities — 5 points each, once in December"; the maximum possible score **with
+       its working shown beneath it**, from `scoring` and `phase` and never hard-coded:
+       "Daily 11 × 1 pt × 31 days = 341 · Weekly 6 × 3 pts × 5 weeks = 90 · Monthly
+       2 × 5 pts = 10" (when a tier's activities have different point values, show that
+       tier as "Daily 14 pts a day × 31 days = 434" instead; omit an empty tier). When
        activities in a tier have different point values, say "N points each" only if
        they are all equal, otherwise list the range.
      - **How to take part** — points decide the standings; to be counted, log your

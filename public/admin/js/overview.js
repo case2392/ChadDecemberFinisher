@@ -17,11 +17,6 @@ const EXPORTS = [
 let root;
 let showFullList = false;
 
-function viewHead() {
-  return h('header', { class: 'view-head' },
-    h('h1', { class: 'view-title', id: 'title-overview' }, 'Overview'));
-}
-
 function phaseWords({ phase, settings }) {
   const lastDay = formatDay(settings.end_date);
   if (phase.status === 'before') {
@@ -60,9 +55,11 @@ function dayBar(phase) {
   }, segments);
 }
 
+/** The head of the page: where the challenge stands takes the place of a plain "Overview" title. */
 function phaseBlock(data) {
   const words = phaseWords(data);
-  return h('div', { class: `phase phase-${data.phase.status}` },
+  return h('header', { class: `phase phase-${data.phase.status}` },
+    h('h1', { class: 'visually-hidden', id: 'title-overview' }, 'Overview'),
     h('p', { class: 'phase-chip' }, h('i'), words.chip),
     h('p', { class: 'phase-headline' }, words.headline),
     h('p', { class: 'phase-detail' }, words.detail),
@@ -223,7 +220,7 @@ function shareBlock() {
     h('p', { class: 'block-lead' }, 'This is the page your team joins and checks in on.'),
     h('div', { class: 'share' },
       h('a', { class: 'share-link', href: '/', target: '_blank', rel: 'noopener' }, h('span', null, address), icon('external')),
-      copyButton('Copy link', () => address)));
+      copyButton('Copy link', address)));
 }
 
 export function mount(node) {
@@ -232,7 +229,6 @@ export function mount(node) {
 
 export function render(data) {
   fill(root,
-    viewHead(),
     phaseBlock(data),
     statsRow(data),
     h('div', { class: 'cols-overview' },

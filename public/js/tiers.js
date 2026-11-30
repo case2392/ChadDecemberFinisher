@@ -36,9 +36,21 @@ export function pointsEach(activities, { long = false } = {}) {
   return activities.length === 1 ? `${amount} ${unit}` : `${amount} ${unit} each`;
 }
 
+const isSingleMonth = ({ start_date: startDate, end_date: endDate }) => monthKey(startDate) === monthKey(endDate);
+
 /** "in December", or "in the challenge" when it runs across more than one month. */
-export function monthScope({ start_date: startDate, end_date: endDate }) {
-  return monthKey(startDate) === monthKey(endDate) ? `in ${monthName(startDate)}` : 'in the challenge';
+export function monthScope(settings) {
+  return isSingleMonth(settings) ? `in ${monthName(settings.start_date)}` : 'in the challenge';
+}
+
+/**
+ * What the once-per-challenge tier is called: "This month" as a heading and
+ * "once-this-month" in a sentence, unless the challenge spans more than one month.
+ */
+export function monthlyTierNames(settings) {
+  return isSingleMonth(settings)
+    ? { heading: 'This month', adjective: 'once-this-month' }
+    : { heading: 'One time', adjective: 'one-time' };
 }
 
 /** Zero-based challenge week of a date: seven-day blocks counted from the start date. */

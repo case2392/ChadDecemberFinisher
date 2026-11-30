@@ -10,6 +10,7 @@ export const TIERS = [
 ];
 
 const TOAST_MS = { ok: 4500, error: 9000 };
+const COPIED_MS = 2000;
 
 /** A short message at the bottom of the screen. Errors stay longer and are announced at once. */
 export function toast(message, kind = 'ok') {
@@ -79,10 +80,11 @@ export function clearFieldErrors(scope) {
 export function showFieldErrors(scope, errors) {
   clearFieldErrors(scope);
   const keys = Object.keys(errors);
+  if (keys.length === 0) return;
   for (const key of keys) setFieldError(scope, key, errors[key]);
   const first = scope.querySelector(`[data-field="${keys[0]}"]`);
-  first?.querySelector('input, textarea, select').focus({ preventScroll: true });
-  first?.scrollIntoView({ block: 'center' });
+  first.querySelector('input, textarea, select').focus({ preventScroll: true });
+  first.scrollIntoView({ block: 'center' });
 }
 
 /** A boxed message: `kind` is info, ok, warn or danger. */
@@ -116,25 +118,23 @@ export function pointsLabel(points) {
   return points === 1 ? '1 pt' : `${points} pts`;
 }
 
-const COPIED_MS = 2000;
-
 /**
- * A button that copies `getText()` to the clipboard and says so on itself for a moment.
+ * A button that copies `text` to the clipboard and says so on itself for a moment.
  * Where the browser refuses, `fallbackField` (if any) is selected so it can be copied by hand.
  */
-export function copyButton(label, getText, fallbackField) {
-  const text = h('span', null, label);
-  const node = h('button', { type: 'button', class: 'btn btn-ghost btn-small' }, icon('copy'), text);
+export function copyButton(label, text, fallbackField) {
+  const caption = h('span', { 'aria-live': 'polite' }, label);
+  const node = h('button', { type: 'button', class: 'btn btn-ghost btn-small' }, icon('copy'), caption);
   node.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(getText());
-      text.textContent = 'Copied';
+      await navigator.clipboard.writeText(text);
+      caption.textContent = 'Copied';
     } catch {
       fallbackField?.focus();
       fallbackField?.select();
-      text.textContent = fallbackField ? 'Selected: copy it by hand' : "Couldn't copy";
+      caption.textContent = fallbackField ? 'Selected: copy it by hand' : "Couldn't copy";
     }
-    setTimeout(() => { text.textContent = label; }, COPIED_MS);
+    setTimeout(() => { caption.textContent = label; }, COPIED_MS);
   });
   return node;
 }

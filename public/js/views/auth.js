@@ -3,9 +3,9 @@
 
 import { el, fill, icon } from '../dom.js';
 import {
-  createField, createFormAlert, digitsOnly, isValidPin, looksLikeEmail, showServerError, withBusyButton,
+  EMAIL_INPUT, createField, createFormAlert, digitsOnly, isValidPin, looksLikeEmail, pinInput, showServerError, withBusyButton,
 } from '../forms.js';
-import { kickoffSentence, monthName } from '../format.js';
+import { monthName, openingSentence } from '../format.js';
 import { join, signIn, store } from '../store.js';
 import { toast } from '../toast.js';
 
@@ -13,9 +13,6 @@ const TABS = [
   { key: 'join', label: "I'm new" },
   { key: 'signin', label: "I've joined" },
 ];
-
-const emailInput = { type: 'email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', maxlength: 120, required: true };
-const pinInput = (autocomplete) => ({ type: 'password', inputmode: 'numeric', pattern: '[0-9]*', autocomplete, maxlength: 8, class: 'pin', required: true });
 
 function focusFirstInvalid(form) {
   form.querySelector('[aria-invalid="true"]')?.focus();
@@ -71,12 +68,13 @@ export function createAuthView({ mode, landAfterSignIn }) {
       fill(panel, joinForm.form);
     } else {
       fill(panel, el('div', { class: 'auth-closed' },
-        el('p', { class: 'notice' }, icon('lock'), el('span', {}, el('b', {}, 'Sign-ups are closed for this challenge.'), ' Already joined? Choose “I’ve joined” to sign in.'))));
+        el('p', { class: 'notice' }, icon('lock'),
+          el('span', {}, el('b', {}, 'Sign-ups are closed for this challenge.'), ' Already joined? Choose “I’ve joined” to sign in.'))));
     }
   }
 
   function joinNote({ phase, settings }) {
-    if (phase.status === 'before') return `Check-ins open ${kickoffSentence(store.state)}.`;
+    if (!phase.checkins_open) return `Check-ins open ${openingSentence(store.state)}.`;
     if (phase.status === 'after') return 'The challenge has ended, but you can still create an account.';
     return `Join anytime, even mid-${monthName(settings.start_date)}. Every day you log counts.`;
   }
@@ -89,7 +87,7 @@ export function createAuthView({ mode, landAfterSignIn }) {
       input: { type: 'text', autocomplete: 'name', autocapitalize: 'words', maxlength: 30, required: true },
     });
     const email = createField({
-      id: 'join-email', label: 'Email', hint: 'Never shown publicly — only the organizer sees it.', input: emailInput,
+      id: 'join-email', label: 'Email', hint: 'Never shown publicly — only the organizer sees it.', input: EMAIL_INPUT,
     });
     const pin = createField({ id: 'join-pin', label: 'PIN', note: '(4–8 digits)', input: pinInput('new-password') });
     const confirm = createField({ id: 'join-pin-confirm', label: 'Confirm PIN', input: pinInput('new-password') });
@@ -148,7 +146,7 @@ export function createAuthView({ mode, landAfterSignIn }) {
   // ---------------------------------------------------------------- sign in
 
   function buildSignInForm() {
-    const email = createField({ id: 'signin-email', label: 'Email', input: emailInput });
+    const email = createField({ id: 'signin-email', label: 'Email', input: EMAIL_INPUT });
     const pin = createField({ id: 'signin-pin', label: 'PIN', input: pinInput('current-password') });
     digitsOnly(pin);
     const alert = createFormAlert();
@@ -205,7 +203,8 @@ export function createAuthView({ mode, landAfterSignIn }) {
     const { settings } = store.state;
     renderHead(store.state);
     // Rebuild the panel only when something it depends on changed, so typing is never interrupted.
-    const key = JSON.stringify([settings.registration_open, settings.join_code_required, store.state.phase.status]);
+    const { phase } = store.state;
+    const key = JSON.stringify([settings.registration_open, settings.join_code_required, phase.status, phase.checkins_open]);
     if (key === shownFor) return;
     const firstRender = shownFor === '';
     shownFor = key;
@@ -213,5 +212,13 @@ export function createAuthView({ mode, landAfterSignIn }) {
     else renderPanel();
   }
 
-  return { el: root, update, destroy() {} };
+  return {
+    el: root,
+    update,
+    /** Today and Me both show this view while signed out; each opens on its own tab. */
+    onRoute(route) {
+      if (shownFor !== '' && store.state.settings.registration_open) showTab(route.mode);
+    },
+    destroy() {},
+  };
 }

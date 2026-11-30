@@ -54,7 +54,7 @@ export function fill(node, ...children) {
   return node;
 }
 
-export function prefersReducedMotion() {
+function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 

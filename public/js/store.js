@@ -57,12 +57,25 @@ export function now() {
 
 let stateRequest = null;
 
+/**
+ * Check-ins have their own opening time, which can be earlier than the kickoff. An
+ * answer without it comes from a server that opens check-ins at the kickoff itself.
+ */
+function withCheckinOpening(state) {
+  const { phase } = state;
+  if (phase.checkins_open_at === undefined) {
+    phase.checkins_open_at = phase.starts_at;
+    phase.checkins_open = phase.status !== 'before';
+  }
+  return state;
+}
+
 async function loadState() {
   const sentAt = Date.now();
   try {
     const body = await api('GET', '/api/state');
     syncClock(body.server_time, sentAt, Date.now());
-    store.state = body;
+    store.state = withCheckinOpening(body);
     store.refreshError = null;
   } catch (error) {
     store.refreshError = error;
