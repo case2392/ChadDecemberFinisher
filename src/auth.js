@@ -29,18 +29,18 @@ function minutesText(count) {
  * and the cookie that hands the token to the browser. Nothing is written until the
  * caller runs the statement.
  */
-export async function prepareSession(ctx, kind, userId = null) {
+export async function prepareSession(ctx, kind) {
   const { cookie, lifetimeSeconds } = SESSIONS[kind];
   const token = randomToken();
+  const tokenHash = await hashToken(token);
   const expiresAt = new Date(ctx.now + lifetimeSeconds * 1000).toISOString();
   return {
-    tokenHash: await hashToken(token),
+    tokenHash,
     cookie: buildCookie(cookie, token, { maxAgeSeconds: lifetimeSeconds, secure: ctx.secure }),
-    insertStatement(userIdOverride = userId) {
-      return ctx.db
+    insertStatement: (userId = null) =>
+      ctx.db
         .prepare('INSERT INTO sessions (token_hash, kind, user_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
-        .bind(this.tokenHash, kind, userIdOverride, ctx.nowIso, expiresAt);
-    },
+        .bind(tokenHash, kind, userId, ctx.nowIso, expiresAt),
   };
 }
 
@@ -100,7 +100,7 @@ export async function enforceRateLimit(ctx, bucket) {
     .prepare(
       `INSERT INTO rate_limits (bucket, key, window_start, count) VALUES (?1, ?2, ?3, 1)
        ON CONFLICT (bucket, key) DO UPDATE SET
-         count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
+         count = CASE WHEN rate_limits.window_start = excluded.window_start THEN rate_limits.count + 1 ELSE 1 END,
          window_start = excluded.window_start
        RETURNING count`,
     )
