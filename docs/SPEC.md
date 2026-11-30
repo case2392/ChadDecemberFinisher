@@ -101,7 +101,7 @@ scripts/run-api-tests.mjs   starts wrangler dev on a free port with a fresh
   (score, days) share a rank; next rank skips (1, 2, 2, 4).
 - **Max possible score** = (sum of active daily points × number of challenge days)
   + (sum of active weekly points × number of challenge weeks) + (sum of active monthly points).
-  With the defaults: 12×31 + 15×5 + 10 = **457**.
+  With the defaults: 11×31 + 18×5 + 10 = **441**.
 
 ## 3. Data model (D1)
 
@@ -190,7 +190,6 @@ Daily, 1 pt each:
 9. Don't hit snooze
 10. Tell someone you love them, and why
 11. Do 50 pushups or 50 air squats
-12. Post in QC an encouragement to a Crossline
 
 Weekly, 3 pts each:
 1. Check in via FaceTime with a family member or old friend
@@ -198,6 +197,7 @@ Weekly, 3 pts each:
 3. Offer to help someone
 4. Go on a run (any distance, but one that pushes you!)
 5. Watch the sunrise, or sunset
+6. Post in QC an encouragement to a Crossline
 
 Monthly, 5 pts each:
 1. Make 10 goals for 2027 for you and your family
@@ -205,6 +205,11 @@ Monthly, 5 pts each:
 
 "QC", "Crossline", "Upline", "Prospect" and "Customer" are the team's own terms; keep
 them exactly as written.
+
+The organizer is still adjusting this list and the copy. Nothing in code or tests may
+hard-code the default counts (11 / 6 / 2), the maximum score (441) or a label's text:
+keep the defaults in one data module and have everything else — tests included — read
+them from that module or from `/api/state`.
 
 ## 4. HTTP API
 
@@ -284,8 +289,8 @@ When `TEST_MODE` is not `"1"` the header is ignored.
     "timezone_label": "Central Time"  // generic long name of the zone; falls back to the IANA id
   },
   "activities": [ { "id": 1, "tier": "daily", "label": "…", "points": 1, "sort": 1 } ],  // active only, by tier then sort
-  "scoring": { "max_points": 457, "daily_count": 12, "weekly_count": 5, "monthly_count": 2,
-               "daily_points_per_day": 12 },
+  "scoring": { "max_points": 441, "daily_count": 11, "weekly_count": 6, "monthly_count": 2,
+               "daily_points_per_day": 11 },
   "stats": { "participants": 12, "checkins_today": 7, "total_activities": 431 },
   "leaderboard": [
     { "rank": 1, "id": 4, "name": "Sam", "goal": "", "points": 120, "bonus_points": 0,
@@ -294,7 +299,7 @@ When `TEST_MODE` is not `"1"` the header is ignored.
   ],
   "feed": [   // newest first, max 20, merged from recent check-ins and recent joins
     { "type": "checkin", "user_id": 4, "name": "Sam", "date": "2026-12-03", "daily": 10,
-      "daily_total": 12, "extras": 2, "points": 18, "perfect": false, "at": "…" },
+      "daily_total": 11, "extras": 2, "points": 18, "perfect": false, "at": "…" },
     { "type": "join", "user_id": 9, "name": "Alex", "at": "…" }
   ]
 }
@@ -325,7 +330,7 @@ Both are written by small dependency-free generators in `src/` (pure modules, un
   checkbox column per challenge day with the day-of-month above it, heavier rules
   between challenge weeks. **Weekly** grid: one row per weekly activity, one box per
   challenge week headed "Wk 1 · Dec 1–7". **Monthly**: one box per activity. A totals
-  block ("Daily ___ × 1 pt", … "Total ____ of 457") and a footer line telling the person
+  block ("Daily ___ × 1 pt", … "Total ____ of 441") and a footer line telling the person
   to upload the finished tracker at `<origin>/#rules` named
   "Your Name - December Finisher 2026". It must paginate cleanly when the organizer has
   many activities (e.g. 20 daily + 10 weekly + 10 monthly) and when labels are 90 chars.
@@ -526,7 +531,7 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        when it runs ("December 1 at 3:00 PM Central Time through December 31");
        join anytime, even mid-month; adapt any activity to your ability; check in each
        day (`timezone_label`) and you can still fill in the previous `grace_days` day(s);
-       "12 daily activities — 1 point each, every day"; "5 weekly activities — 3 points
+       "11 daily activities — 1 point each, every day"; "6 weekly activities — 3 points
        each, once per week (Dec 1–7, 8–14, 15–21, 22–28, 29–31)"; "2 once-this-month
        activities — 5 points each, once in December"; maximum possible score. When
        activities in a tier have different point values, say "N points each" only if
