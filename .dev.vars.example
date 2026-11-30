@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# TEST_MODE=1 enables the X-Test-Now header so you can simulate any date locally.
+TEST_MODE=1
+ADMIN_PASSWORD=dev-admin-pass

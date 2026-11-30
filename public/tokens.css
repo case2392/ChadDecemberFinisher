@@ -1,0 +1,79 @@
+/* December Finisher — shared design tokens.
+   Imported by both the participant app (styles.css) and the admin panel (admin.css).
+   Theme: "night run" — deep ink background, ember accent for effort and streaks,
+   frost blue for information. One dark theme, AA contrast throughout. */
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/barlow-condensed-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("/fonts/barlow-condensed-latin-800-normal.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --ink-950: #070b10;      /* page background */
+  --ink-900: #0c1219;      /* raised background / tab bar */
+  --ink-800: #131b25;      /* card */
+  --ink-700: #1b2633;      /* card hover / input */
+  --ink-600: #263444;      /* borders, dividers */
+  --ink-500: #3a4b5f;      /* strong border, disabled */
+
+  /* Text */
+  --text: #f1f5f9;         /* primary */
+  --text-2: #b6c2cf;       /* secondary */
+  --text-3: #8494a5;       /* tertiary / captions (AA on ink-800 for 14px+ bold or 18px+) */
+
+  /* Accents */
+  --ember: #ff6b1a;        /* primary action, progress, streaks */
+  --ember-hi: #ff8f4d;     /* hover / highlights */
+  --ember-lo: #b8430a;     /* pressed */
+  --ember-wash: rgba(255, 107, 26, 0.14);
+  --frost: #6fd3ff;        /* info, links, weekly tier */
+  --frost-wash: rgba(111, 211, 255, 0.12);
+  --gold: #ffcf4a;         /* monthly tier, 1st place */
+  --gold-wash: rgba(255, 207, 74, 0.12);
+  --silver: #c9d3de;
+  --bronze: #d98b54;
+  --ok: #3ddc97;           /* success / saved */
+  --ok-wash: rgba(61, 220, 151, 0.12);
+  --danger: #ff5d6c;       /* errors, destructive */
+  --danger-wash: rgba(255, 93, 108, 0.12);
+
+  /* Type */
+  --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", Impact, sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Shape & rhythm */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 18px;
+  --r-pill: 999px;
+  --gap-1: 4px;
+  --gap-2: 8px;
+  --gap-3: 12px;
+  --gap-4: 16px;
+  --gap-5: 24px;
+  --gap-6: 32px;
+  --tap: 48px;             /* minimum touch target */
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
