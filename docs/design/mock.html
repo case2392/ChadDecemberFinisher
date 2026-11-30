@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f0e6">
+<title>December Finisher 2026 — mock B "Daylight"</title>
+<link rel="stylesheet" href="../../public/tokens.css">
+<link rel="stylesheet" href="mock.css">
+</head>
+<body data-screen="home">
+
+<!-- Icon sprite: plain inline SVG, no image assets -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.6l4.6 4.6L19 7.6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.500l6.500 6.500L9 18.500" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-today" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 12.4l2.8 2.8L16.2 9.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><path d="M3.5 20.5v-8h5.5v8M9 20.5v-17h6v17M15 20.5v-5.5h5.5v5.5M2.5 20.5h19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-me" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M4.5 20.5c.7-4 3.6-6.2 7.5-6.2s6.8 2.2 7.5 6.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-rules" viewBox="0 0 24 24"><path d="M6 3.5h9l4 4v13H6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9.5 11h6M9.5 14.5h6M9.5 18h3.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8.2 10.5V8a3.8 3.8 0 017.6 0v2.5" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12.6 1.6c.5 3.7-1.5 5.9-3.4 8C7.600 11.500 6 13.500 6 16.200 6 19.600 8.700 22.200 12 22.200s6-2.600 6-6c0-2.800-1.400-5-2.800-6.600-.200 1.400-.900 2.400-2 3 .600-3.600.300-7.600-.600-11z" fill="var(--gold)"/><path d="M12 21.200c-1.700 0-3-1.200-3-2.800 0-1.800 1.500-2.800 2.400-4.400.800 1.500 3.600 2.400 3.600 4.400 0 1.600-1.300 2.800-3 2.800z" fill="#f6d98a"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7.500 9.500L12 5l4.500 4.500M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.500 3h8l4 4v14h-12z" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linejoin="round"/><path d="M14.500 3v4h4" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.900 13h9.200l.900-13M10 11v5.500M14 11v5.500" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============================================================ 1. HOME / LEADERBOARD (signed out, live) -->
+<main class="view" data-view="home">
+  <header class="hero">
+    <p class="eyebrow"><i></i>The Transformation Team</p>
+    <h1 class="lockup" aria-label="December Finisher 2026">
+      <span class="lockup-l1">December</span>
+      <span class="lockup-l2">Finisher<span class="lockup-year"><span>20</span><span>26</span></span></span>
+    </h1>
+    <p class="hero-sub">December 1–31 <span class="sep">·</span> <b>Join anytime. Finish strong.</b></p>
+
+    <section class="elapsed" aria-label="Time elapsed">
+      <div class="elapsed-head">
+        <span class="caps">Time elapsed</span>
+        <span class="live"><i></i>Live</span>
+      </div>
+      <div class="tiles" role="timer">
+        <div class="tile"><b>02</b><span>Days</span></div>
+        <div class="tile"><b>05</b><span>Hrs</span></div>
+        <div class="tile"><b>41</b><span>Min</span></div>
+        <div class="tile tile-sec"><b>12</b><span>Sec</span></div>
+      </div>
+      <div class="dayline">
+        <span class="dayline-label">Day 3 of 31</span>
+        <span class="daybar" role="progressbar" aria-valuemin="1" aria-valuemax="31" aria-valuenow="3" aria-label="Day 3 of 31"><i class="on"></i><i class="on"></i><i class="on now"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+    </section>
+
+    <dl class="stats stats-3">
+      <div><dt>Participants</dt><dd>24</dd></div>
+      <div><dt>Check-ins today</dt><dd>17</dd></div>
+      <div><dt>Activities logged</dt><dd>412</dd></div>
+    </dl>
+
+    <div class="cta">
+      <a class="btn btn-primary" href="#join"><span>Join / Check in</span><svg class="ic"><use href="#i-arrow"/></svg></a>
+      <div class="cta-row">
+        <a class="btn btn-ghost" href="#board">Leaderboard</a>
+        <a class="btn btn-ghost" href="#rules">Rules</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="why" id="home-why">
+    <h2 class="sec-head">Why we do this</h2>
+    <p class="why-lead">As a Team, our confidence is not based on what we tell ourselves, but rather on the stack of undeniable proof that we are who we say we are. We outwork our self doubt! As Brent Harris always says "Fortis Pergo - Finish Strong". This challenge embodies something that would make him proud. The holidays and the end of the year always give you 100 excuses not to be better. This challenge is about pushing through them.</p>
+    <p>It's a solo mission, joined together by a community of Winners, Overcomers and flat out Good People: The Transformation Team.</p>
+    <p class="why-close">Be better, and pass it on.</p>
+  </section>
+
+  <div data-board-slot></div>
+</main>
+
+<!-- ============================================================ 2. JOIN -->
+<main class="view" data-view="join">
+  <header class="join-head">
+    <p class="eyebrow"><i></i>The Transformation Team</p>
+    <h1 class="join-title">December Finisher <span>2026</span></h1>
+  </header>
+
+  <div class="seg seg-wide" role="tablist" aria-label="Join or sign in">
+    <button role="tab" aria-selected="true" class="is-on">I'm new</button>
+    <button role="tab" aria-selected="false">I've joined</button>
+  </div>
+
+  <form class="form" action="#" autocomplete="off">
+    <div class="field">
+      <label for="f-name">Display name</label>
+      <input id="f-name" type="text" value="Jordan Reyes">
+      <p class="hint">Shown on the leaderboard.</p>
+    </div>
+    <div class="field">
+      <label for="f-email">Email</label>
+      <input id="f-email" type="email" value="jordan@example.com">
+      <p class="hint">Never shown publicly — only the organizer sees it.</p>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="f-pin">PIN <span class="label-note">(4–8 digits)</span></label>
+        <input id="f-pin" class="pin" type="password" inputmode="numeric" value="1234">
+      </div>
+      <div class="field">
+        <label for="f-pin2">Confirm PIN</label>
+        <div class="input pin is-focus" id="f-pin2" role="textbox" aria-label="Confirm PIN"><span class="dots">••</span><span class="caret"></span></div>
+      </div>
+    </div>
+    <p class="hint hint-row">You'll use your email and this PIN to sign in on another device.</p>
+
+    <button class="btn btn-primary" type="button"><span>Join the challenge</span><svg class="ic"><use href="#i-arrow"/></svg></button>
+    <p class="join-note">Join anytime, even mid-December. Every day you log counts.</p>
+  </form>
+</main>
+
+<!-- ============================================================ 3. MY DECEMBER -->
+<main class="view" data-view="me">
+  <header class="page-head">
+    <h1 class="page-title">My December</h1>
+    <span class="daychip">Day 3 of 31</span>
+  </header>
+
+  <div class="ident">
+    <span class="avatar" aria-hidden="true">J</span>
+    <div class="ident-text">
+      <strong>Jordan Reyes</strong>
+      <span>jordan@example.com</span>
+    </div>
+    <button class="btn btn-ghost btn-compact" type="button">Sign out</button>
+  </div>
+
+  <dl class="stats stats-4">
+    <div class="is-key"><dt>Points</dt><dd>38</dd></div>
+    <div><dt>Rank</dt><dd><sup>#</sup>4</dd></div>
+    <div><dt>Days</dt><dd>3</dd></div>
+    <div><dt>Streak</dt><dd>3<svg class="flame"><use href="#i-flame"/></svg></dd></div>
+  </dl>
+
+  <section class="cal" aria-label="December 2026">
+    <div class="cal-head">
+      <h2 class="sec-title">December 2026</h2>
+      <div class="legend" aria-hidden="true"><span>Less</span><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>More</span></div>
+    </div>
+    <div class="cal-grid">
+      <span class="wd">S</span><span class="wd">M</span><span class="wd">T</span><span class="wd">W</span><span class="wd">T</span><span class="wd">F</span><span class="wd">S</span>
+      <span class="day blank"></span><span class="day blank"></span>
+      <button class="day l4" aria-label="Dec 1, logged, 10 of 11 daily">1</button>
+      <button class="day l2" aria-label="Dec 2, logged, 5 of 11 daily">2</button>
+      <button class="day l3 today" aria-label="Dec 3, today, logged, 7 of 11 daily">3</button>
+      <span class="day fut">4</span><span class="day fut">5</span>
+      <span class="day fut">6</span><span class="day fut">7</span><span class="day fut">8</span><span class="day fut">9</span><span class="day fut">10</span><span class="day fut">11</span><span class="day fut">12</span>
+      <span class="day fut">13</span><span class="day fut">14</span><span class="day fut">15</span><span class="day fut">16</span><span class="day fut">17</span><span class="day fut">18</span><span class="day fut">19</span>
+      <span class="day fut">20</span><span class="day fut">21</span><span class="day fut">22</span><span class="day fut">23</span><span class="day fut">24</span><span class="day fut">25</span><span class="day fut">26</span>
+      <span class="day fut">27</span><span class="day fut">28</span><span class="day fut">29</span><span class="day fut">30</span><span class="day fut">31</span>
+    </div>
+  </section>
+
+  <p class="status"><span class="status-ic"><svg class="ic"><use href="#i-check"/></svg></span><span><b>On track:</b> no missed days since you started.</span></p>
+
+  <a class="btn btn-primary" href="#today"><span>Check in for today</span><svg class="ic"><use href="#i-arrow"/></svg></a>
+
+  <button class="disclose" type="button" aria-expanded="false"><span>Account settings</span><svg class="ic"><use href="#i-chev"/></svg></button>
+</main>
+
+<!-- ============================================================ 4. TODAY -->
+<main class="view" data-view="today">
+  <header class="today-head">
+    <div class="today-title">
+      <p class="daychip">Day 3 of 31</p>
+      <h1 class="page-title">Thursday,<br>Dec 3</h1>
+      <p class="today-pts"><b>+13</b><span>pts today</span></p>
+    </div>
+    <div class="ring" role="img" aria-label="7 of 11 daily activities done">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <g transform="rotate(-90 60 60)" fill="none" stroke-width="11">
+          <circle cx="60" cy="60" r="52" stroke="var(--ink-600)" stroke-dasharray="25.7 4" stroke-dashoffset="-2"/>
+          <circle cx="60" cy="60" r="52" stroke="var(--ember)" stroke-dasharray="25.7 4 25.7 4 25.7 4 25.7 4 25.7 4 25.7 4 25.7 400" stroke-dashoffset="-2"/>
+        </g>
+      </svg>
+      <div class="ring-label"><b>7<small>/11</small></b><span>Daily</span></div>
+    </div>
+  </header>
+
+  <div class="today-bar">
+    <div class="seg" role="tablist" aria-label="Date">
+      <button role="tab" aria-selected="true" class="is-on">Today</button>
+      <button role="tab" aria-selected="false">Yesterday</button>
+    </div>
+    <p class="saved" role="status" aria-live="polite">Saved<svg class="ic"><use href="#i-check"/></svg></p>
+  </div>
+
+  <p class="quiet">This challenge is for everyone. Adapt any activity to your ability.</p>
+
+  <section class="tier tier-daily" id="tier-daily">
+    <header class="tier-head">
+      <span class="tier-badge" aria-hidden="true">1</span>
+      <span class="tier-name"><h2>Daily</h2><span class="tier-rule">· 1 pt each</span></span>
+      <span class="tier-tally"><b>7</b>/11</span>
+    </header>
+    <ul class="acts">
+      <li><button class="act is-on" aria-pressed="true"><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Drink 100 oz of water</span><span class="act-pts">+1</span></button></li>
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Do something that makes you nervous</span></button></li>
+      <li><button class="act is-on" aria-pressed="true"><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Say a positive affirmation about yourself</span><span class="act-pts">+1</span></button></li>
+      <li><button class="act is-on" aria-pressed="true"><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Hold the door open for someone</span><span class="act-pts">+1</span></button></li>
+      <li><button class="act is-on" aria-pressed="true"><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Meditate for 10 mins (sit in silence and listen, pray, or think)</span><span class="act-pts">+1</span></button></li>
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Listen to 2 audios</span></button></li>
+      <li><button class="act is-on" aria-pressed="true"><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Read for 15 mins</span><span class="act-pts">+1</span></button></li>
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Share your story (Prospect or Customer)</span></button></li>
+      <li><button class="act is-on" aria-pressed="true"><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Don't hit snooze</span><span class="act-pts">+1</span></button></li>
+      <li><button class="act is-on" aria-pressed="true"><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Tell someone you love them, and why</span><span class="act-pts">+1</span></button></li>
+      <li id="daily-last"><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Do 50 pushups or 50 air squats</span></button></li>
+    </ul>
+    <div class="tier-tools" id="daily-tools">
+      <button class="linkbtn" type="button"><svg class="ic"><use href="#i-check"/></svg>Mark all daily</button>
+      <button class="linkbtn" type="button"><svg class="ic"><use href="#i-x"/></svg>Clear</button>
+    </div>
+  </section>
+
+  <section class="tier tier-weekly" id="tier-weekly">
+    <header class="tier-head">
+      <span class="tier-badge" aria-hidden="true">3</span>
+      <span class="tier-name"><h2>This week</h2><span class="tier-rule">· 3 pts each, once per week</span></span>
+    </header>
+    <ul class="acts">
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Check in via FaceTime with a family member or old friend</span></button></li>
+      <li><button class="act is-on" aria-pressed="true"><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Write a journal entry with your thoughts from the day</span><span class="act-pts">+3</span></button></li>
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Offer to help someone</span></button></li>
+      <li><button class="act is-locked" aria-pressed="true" aria-disabled="true" disabled><span class="box"><svg class="ic"><use href="#i-check"/></svg></span><span class="act-label">Go on a run (any distance, but one that pushes you!)<span class="act-note"><svg class="ic"><use href="#i-lock"/></svg>Done Tue, Dec 1</span></span></button></li>
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Watch the sunrise, or sunset</span></button></li>
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Post in QC an encouragement to a Crossline</span></button></li>
+    </ul>
+  </section>
+
+  <section class="tier tier-monthly" id="tier-monthly">
+    <header class="tier-head">
+      <span class="tier-badge" aria-hidden="true">5</span>
+      <span class="tier-name"><h2>This month</h2><span class="tier-rule">· 5 pts each, once in December</span></span>
+    </header>
+    <ul class="acts">
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Make 10 goals for 2027 for you and your family</span></button></li>
+      <li><button class="act" aria-pressed="false"><span class="box"></span><span class="act-label">Send your Upline an assessment of your 2026 (good, bad, what can change etc.)</span></button></li>
+    </ul>
+  </section>
+</main>
+
+<!-- ============================================================ 5. LEADERBOARD (signed in as Jordan Reyes) -->
+<main class="view" data-view="board">
+  <section class="board" id="board">
+    <div class="sec-head sec-head-row">
+      <h2>Leaderboard</h2>
+      <span class="sec-meta"><i class="dot"></i>Live · 24 participants</span>
+    </div>
+
+    <ol class="podium" aria-label="Top three">
+      <li class="pod pod-2">
+        <span class="pod-avatar">D<i>2</i></span>
+        <span class="pod-name">Devon<br>Park</span>
+        <span class="pod-block"><b>47</b><small>pts</small></span>
+      </li>
+      <li class="pod pod-1">
+        <span class="pod-avatar">M<i>1</i></span>
+        <span class="pod-name">Maya<br>Okafor</span>
+        <span class="pod-block"><b>52</b><small>pts</small></span>
+      </li>
+      <li class="pod pod-3">
+        <span class="pod-avatar">P<i>3</i></span>
+        <span class="pod-name">Priya<br>Nair</span>
+        <span class="pod-block"><b>44</b><small>pts</small></span>
+      </li>
+    </ol>
+
+    <div class="board-tools">
+      <label class="search"><svg class="ic"><use href="#i-search"/></svg><input type="search" placeholder="Find a name…" aria-label="Find a name"></label>
+      <button class="btn btn-ghost btn-jump" type="button">Jump to me<svg class="ic"><use href="#i-down"/></svg></button>
+    </div>
+
+    <div class="ranks-cols" aria-hidden="true"><span>Rank</span><span>Name</span><span class="key"><i class="dot"></i>Logged today</span><span>Pts</span></div>
+    <ol class="ranks" start="4">
+      <li class="rank is-you"><span class="rank-n">4</span><span class="rank-body"><span class="rank-name">Jordan Reyes<em class="you">You</em><i class="dot" title="Logged today"></i></span><span class="rank-meta">3 days <span class="sep">·</span> <svg class="flame"><use href="#i-flame"/></svg>3</span><span class="rank-bar"><i style="width:73.1%"></i></span></span><span class="rank-pts">38</span></li>
+      <li class="rank"><span class="rank-n">5</span><span class="rank-body"><span class="rank-name">Sam Whitfield<i class="dot" title="Logged today"></i></span><span class="rank-meta">3 days <span class="sep">·</span> <svg class="flame"><use href="#i-flame"/></svg>3</span><span class="rank-bar"><i style="width:69.2%"></i></span></span><span class="rank-pts">36</span></li>
+      <li class="rank"><span class="rank-n">6</span><span class="rank-body"><span class="rank-name">Alex Brennan<i class="dot" title="Logged today"></i></span><span class="rank-meta">3 days <span class="sep">·</span> <svg class="flame"><use href="#i-flame"/></svg>3</span><span class="rank-bar"><i style="width:63.5%"></i></span></span><span class="rank-pts">33</span></li>
+      <li class="rank"><span class="rank-n">7</span><span class="rank-body"><span class="rank-name">Taylor Kim<i class="dot" title="Logged today"></i></span><span class="rank-meta">2 days <span class="sep">·</span> <svg class="flame"><use href="#i-flame"/></svg>2</span><span class="rank-bar"><i style="width:63.5%"></i></span></span><span class="rank-pts">33</span></li>
+      <li class="rank"><span class="rank-n">8</span><span class="rank-body"><span class="rank-name">Chris Delgado</span><span class="rank-meta">2 days <span class="sep">·</span> <svg class="flame"><use href="#i-flame"/></svg>2</span><span class="rank-bar"><i style="width:55.8%"></i></span></span><span class="rank-pts">29</span></li>
+      <li class="rank"><span class="rank-n">9</span><span class="rank-body"><span class="rank-name">Morgan Ellis<i class="dot" title="Logged today"></i></span><span class="rank-meta">2 days <span class="sep">·</span> <svg class="flame"><use href="#i-flame"/></svg>2</span><span class="rank-bar"><i style="width:40.4%"></i></span></span><span class="rank-pts">21</span></li>
+      <li class="rank"><span class="rank-n">10</span><span class="rank-body"><span class="rank-name">Riley Foster<i class="dot" title="Logged today"></i></span><span class="rank-meta">1 day <span class="sep">·</span> <svg class="flame"><use href="#i-flame"/></svg>1</span><span class="rank-bar"><i style="width:23.1%"></i></span></span><span class="rank-pts">12</span></li>
+    </ol>
+  </section>
+</main>
+
+<!-- ============================================================ 6. RULES -->
+<main class="view" data-view="rules">
+  <header class="page-head">
+    <h1 class="page-title">Rules</h1>
+    <span class="daychip">Day 3 of 31</span>
+  </header>
+
+  <section class="why">
+    <h2 class="sec-head">Why we do this</h2>
+    <p class="why-lead">As a Team, our confidence is not based on what we tell ourselves, but rather on the stack of undeniable proof that we are who we say we are. We outwork our self doubt! As Brent Harris always says "Fortis Pergo - Finish Strong". This challenge embodies something that would make him proud. The holidays and the end of the year always give you 100 excuses not to be better. This challenge is about pushing through them.</p>
+    <p>It's a solo mission, joined together by a community of Winners, Overcomers and flat out Good People: The Transformation Team.</p>
+    <p class="why-close">Be better, and pass it on.</p>
+  </section>
+
+  <section class="rules-sec" id="rules-how">
+    <h2 class="sec-head">How it works</h2>
+    <ul class="rules-list">
+      <li>Runs December 1 at 3:00 PM Central Time through December 31</li>
+      <li>Join anytime, even mid-month</li>
+      <li>Adapt any activity to your ability</li>
+      <li>Check in each day (Central Time); you can still fill in yesterday</li>
+      <li class="t-daily"><span class="tier-badge" aria-hidden="true">1</span><span><b>11 daily activities</b> — 1 point each, every day</span></li>
+      <li class="t-weekly"><span class="tier-badge" aria-hidden="true">3</span><span><b>6 weekly activities</b> — 3 points each, once per week <span class="nowrap">(Dec 1–7, 8–14, 15–21, 22–28, 29–31)</span></span></li>
+      <li class="t-monthly"><span class="tier-badge" aria-hidden="true">5</span><span><b>2 once-this-month activities</b> — 5 points each, once in December</span></li>
+      <li class="max"><span>Maximum possible score:</span><b>441 points</b></li>
+    </ul>
+  </section>
+
+  <section class="rules-sec">
+    <h2 class="sec-head">How to take part</h2>
+    <p>Points decide the standings. To be counted, log your activities online here (preferred), or upload a finished PDF or Excel tracker below. Starting late is fine.</p>
+  </section>
+
+  <section class="track" id="rules-track">
+    <h2 class="track-title">Track on your own: PDF or Excel</h2>
+    <p>Prefer paper? Download a tracker, fill it in, and upload it when you finish.</p>
+    <div class="track-btns">
+      <a class="btn btn-ghost" href="#"><svg class="ic"><use href="#i-download"/></svg>PDF tracker</a>
+      <a class="btn btn-ghost" href="#"><svg class="ic"><use href="#i-download"/></svg>Excel tracker</a>
+    </div>
+    <p class="track-name">Name your file: <b>Jordan Reyes - December Finisher 2026</b></p>
+    <button class="drop" type="button"><svg class="ic"><use href="#i-upload"/></svg><span>Upload your finished tracker</span></button>
+    <ul class="files">
+      <li>
+        <svg class="ic file-ic"><use href="#i-file"/></svg>
+        <span class="file-text"><b>Jordan Reyes - December Finisher 2026.pdf</b><span>184 KB <span class="sep">·</span> Dec 3</span></span>
+        <button class="iconbtn" type="button" aria-label="Delete Jordan Reyes - December Finisher 2026.pdf"><svg class="ic"><use href="#i-trash"/></svg></button>
+      </li>
+    </ul>
+  </section>
+</main>
+
+<!-- ============================================================ Tab bar -->
+<nav class="tabbar" aria-label="Main">
+  <a class="tab" data-tab="today" href="?s=today"><span class="tab-ic"><svg class="ic"><use href="#i-today"/></svg></span><span>Today</span></a>
+  <a class="tab" data-tab="board" href="?s=board"><span class="tab-ic"><svg class="ic"><use href="#i-board"/></svg></span><span>Leaderboard</span></a>
+  <a class="tab" data-tab="me" href="?s=me"><span class="tab-ic"><svg class="ic"><use href="#i-me"/></svg></span><span>Me</span></a>
+  <a class="tab" data-tab="rules" href="?s=rules"><span class="tab-ic"><svg class="ic"><use href="#i-rules"/></svg></span><span>Rules</span></a>
+</nav>
+
+<script>
+/* Mock-only glue: pick the screen from ?s=home|join|me|today|board|rules and
+   reuse the leaderboard markup under the signed-out home page. */
+(function () {
+  var s = new URLSearchParams(location.search).get('s') || (location.hash || '#home').slice(1);
+  var tabs = { home: 'board', join: 'today', me: 'me', today: 'today', board: 'board', rules: 'rules' };
+  if (!tabs[s]) s = 'home';
+  document.body.dataset.screen = s;
+  document.querySelector('.view[data-view="' + s + '"]').classList.add('is-active');
+  var t = document.querySelector('.tab[data-tab="' + tabs[s] + '"]');
+  t.classList.add('is-on'); t.setAttribute('aria-current', 'page');
+  var slot = document.querySelector('[data-board-slot]');
+  var copy = document.getElementById('board').cloneNode(true);
+  copy.removeAttribute('id');
+  copy.querySelectorAll('.is-you').forEach(function (n) { n.classList.remove('is-you'); });
+  copy.querySelectorAll('.you, .btn-jump').forEach(function (n) { n.remove(); });
+  slot.appendChild(copy);
+})();
+</script>
+</body>
+</html>

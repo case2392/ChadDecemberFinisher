@@ -564,19 +564,57 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
 - Accessibility: semantic landmarks, real `<button>`s, `aria-pressed` on activity toggles,
   visible focus rings, AA contrast, `aria-live` for save status and toasts.
 
-### Visual direction
+### Visual direction — "Daylight" (chosen by the organizer; this is binding)
 
-Use `public/tokens.css`. Theme "night run": deep ink surfaces, **ember** orange for effort,
-progress and streaks, **frost** blue for weekly, **gold** for monthly. Big condensed
-numerals (`--font-display`, weights 600–800, uppercase labels with letter-spacing) for
-scores, ranks and the elapsed ticker; system font for body text. It should feel like a
-scoreboard for a team that trains together — confident, athletic, uncluttered — and look
-intentionally designed rather than templated. Original work only: do not imitate any
-existing site's layout, colours or copy.
+The organizer was shown mockups and picked one. **It is the design, not a suggestion:**
+the participant app must look like it.
+
+- `docs/design/screens/*.png` — the approved renders (390 × 844 at 2×): home, home
+  scrolled to "Why we do this", join, My December, Today (top and lower), leaderboard,
+  Rules (top and the tracker box). Open every one of them before writing any CSS.
+- `docs/design/mock.html` + `docs/design/mock.css` — the static source of those renders
+  (`mock.html?s=home|join|me|today|board|rules`). Port its structure, class ideas, type
+  scale, spacing and component styling into the real app; do not link to `docs/` from
+  `public/`, and replace its hard-coded demo content with live data.
+- `public/tokens.css` — its palette and type as tokens. Use the tokens; do not
+  re-declare colours.
+
+The language, so that everything the mockup does not show is designed to match:
+
+- **Paper and ink.** Warm paper surfaces (`--ink-950` page, `--ink-800` cards/inputs),
+  near-black ink for type. One accent, **cobalt** (`--ember`), for every action and
+  every bit of progress and for the daily tier; **pine** (`--frost`) for weekly;
+  **amber** (`--gold`, and `--gold-ink` for small text) for monthly. Red is used for
+  errors and destructive actions only.
+- **Scoreboard blocks.** Solid ink fills (`background: var(--text)`) with paper-coloured
+  numerals for the ticker tiles, the selected segment of a switcher, the active tab pill
+  and the first-place block. The seconds tile of the ticker is cobalt.
+- **Type.** `--font-display` (Barlow Condensed 700–800, uppercase, tight leading) for
+  headlines, numerals, buttons and small letter-spaced labels; the system font for
+  everything people read in sentences. Tabular figures wherever numbers change.
+- **Structure.** Sections are separated by heavy ink rules and hairlines, not by
+  floating cards and shadows. Activity rows are full-bleed with a hairline between
+  them; a ticked row gets its tier's solid wash, a filled checkbox in the tier colour
+  and its points ("+1") at the right; a locked weekly/monthly row is sunken
+  (`--ink-700`) with a lock and "Done Tue, Dec 1".
+- **Tier markers.** A small numbered square in the tier colour (1 / 3 / 5 — the points)
+  in front of each group heading and in the Rules list.
+
+Everything the mockup does not show — the before-kickoff and after-the-end states,
+validation and error states, toasts, the profile sheet, the date switcher on other
+days, the announcement banner, empty and loading states, the desktop layout — must be
+designed in this same language so that nobody could tell which screens were mocked.
+On desktop, keep the phone design's proportions in a centred column (two columns where
+it genuinely helps, e.g. hero beside leaderboard); do not stretch rows across a wide screen.
+
+Where the mockup and the functional requirements in this document disagree, the
+functional requirements win.
 
 ## 6. Admin panel (`/admin/`)
 
-Desktop-first but usable on a phone. Same tokens, plainer and denser than the public app.
+Desktop-first but usable on a phone. Same tokens and the same "Daylight" language as the
+participant app (see `docs/design/`), plainer and denser: paper surfaces, ink rules,
+cobalt for actions, display font for headings and numbers.
 `<meta name="robots" content="noindex">`.
 
 - Password gate → `POST /api/admin/login`. Explains what to do on `admin_not_configured`.
