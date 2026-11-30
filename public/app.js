@@ -6,6 +6,7 @@ import { createCheckinSaver } from './js/checkin-saver.js';
 import { el, fill, icon } from './js/dom.js';
 import { monthName, weekdayDate } from './js/format.js';
 import { loadMe, now, refreshMe, refreshState, saveCheckin, signOut, store, subscribe } from './js/store.js';
+import { monthScope } from './js/tiers.js';
 import { toast } from './js/toast.js';
 import { createAuthView } from './js/views/auth.js';
 import { createBoardView } from './js/views/board.js';
@@ -46,13 +47,29 @@ function explainIgnored(ignored) {
     if (reason === 'weekly_done') {
       toast(`${activityLabel(id)} already counted on ${weekdayDate(on)}. Weekly activities count once per week.`);
     } else if (reason === 'monthly_done') {
-      toast(`${activityLabel(id)} already counted on ${weekdayDate(on)}. It counts once in the challenge.`);
+      toast(`${activityLabel(id)} already counted on ${weekdayDate(on)}. It counts once ${monthScope(store.state.settings)}.`);
     } else {
       toast(`${activityLabel(id)} is no longer on the list, so it was not saved.`);
     }
   }
   // The list on screen was out of date; fetch the current one.
   if (ignored.some(({ reason }) => reason === 'archived' || reason === 'unknown')) refreshState();
+}
+
+let saveFailureNotice = null;
+
+/** While a save is failing, one notice stays up: the taps are safe, and Retry is one touch away. */
+function renderSaveFailure() {
+  if (saver.isFailing() && !saveFailureNotice) {
+    saveFailureNotice = toast("Couldn't save. Your ticks are still here and we'll keep trying.", {
+      error: true,
+      sticky: true,
+      action: { label: 'Retry', run: () => saver.flush() },
+    });
+  } else if (!saver.isFailing() && saveFailureNotice) {
+    saveFailureNotice();
+    saveFailureNotice = null;
+  }
 }
 
 const saver = createCheckinSaver({
@@ -65,6 +82,7 @@ const saver = createCheckinSaver({
   },
   onSettled: () => refreshState(),
 });
+saver.subscribe(renderSaveFailure);
 
 // ---------------------------------------------------------------- routing
 

@@ -47,7 +47,7 @@ async function resetCheckins() {
       h('p', null, h('b', null, 'This permanently deletes:')),
       listOf([
         `every check-in: ${plural(count.activities, 'logged activity', 'logged activities')} from ${plural(count.peopleWithCheckins, 'person', 'people')}`,
-        'everyone’s points, days and streaks, which all go back to zero',
+        "everyone's points, days and streaks, which all go back to zero",
         count.creditedPoints > 0
           && `the ${plural(count.creditedPoints, 'tracker point')} you credited by hand to ${plural(count.creditedPeople, 'person', 'people')}, and their notes`,
       ]),
@@ -73,7 +73,7 @@ async function resetParticipants() {
         `all ${plural(count.people, 'participant')}, who would each have to join again`,
         `every check-in: ${plural(count.activities, 'logged activity', 'logged activities')}`,
         `${plural(count.files, 'uploaded tracker file')}`,
-        'every participant’s sign-in, on every device',
+        "every participant's sign-in, on every device",
       ]),
       h('p', null, h('b', null, 'It keeps: '), 'your activities, your settings and your organizer password.'),
       backupLinks(),
@@ -108,9 +108,9 @@ export function mount(root) {
       h('h1', { class: 'view-title', id: 'title-danger' }, 'Danger zone'),
       h('p', { class: 'view-lead' }, 'Rarely needed. The two resets cannot be undone, so each one asks you to type a word first.')),
     zone({
-      title: 'Recalculate everyone’s totals',
+      title: "Recalculate everyone's totals",
       text: [
-        h('p', null, 'Adds up every participant’s points, days and streaks again from their saved check-ins. Nothing is deleted and nothing changes unless a total was wrong.'),
+        h('p', null, "Adds up every participant's points, days and streaks again from their saved check-ins. Nothing is deleted and nothing changes unless a total was wrong."),
         h('p', { class: 'hint' }, 'This already happens by itself whenever a check-in or an activity changes. Use it only if a number on the leaderboard looks off.'),
       ],
       action: button('Recalculate totals', { class: 'btn-ghost', onClick: (event) => recompute(event.currentTarget) }),
@@ -119,7 +119,7 @@ export function mount(root) {
       danger: true,
       title: 'Reset check-ins',
       text: [
-        h('p', null, 'Deletes every check-in and sets everyone’s points, streaks and tracker points back to zero. The participants stay, and so do their uploaded files. For wiping test entries before the real start.'),
+        h('p', null, "Deletes every check-in and sets everyone's points, streaks and tracker points back to zero. The participants stay, and so do their uploaded files. For wiping test entries before the real start."),
         nodes.checkinsFacts,
       ],
       action: button('Reset check-ins…', { class: 'btn-danger-outline', onClick: resetCheckins }),

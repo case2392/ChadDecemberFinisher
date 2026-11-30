@@ -18,7 +18,7 @@ const COLUMNS = [
   { key: 'joined_at', label: 'Joined', name: 'Joined', first: 'desc' },
   { key: 'email', label: 'Email', name: 'Email', first: 'asc' },
   { key: 'upload_count', label: 'Files', name: 'Uploaded files', first: 'desc' },
-  { key: 'locked', label: 'Sign-in', name: 'Locked out', first: 'desc' },
+  { key: 'locked', label: 'Locked', name: 'Locked out', first: 'desc' },
 ];
 
 // The same sorts by name, for the phone layout where there are no column headings to press.
@@ -36,6 +36,10 @@ const SORT_CHOICES = [
 let nodes;
 let query = '';
 let sort = { key: 'rank', direction: 'asc' };
+// Rows are built once per overview and after that only filtered and re-ordered, which
+// keeps typing in the search box instant with hundreds of participants.
+let rowsBuiltFor = null;
+let rowByUserId = new Map();
 
 function sortValue(user, key) {
   const value = user[key];
@@ -106,15 +110,14 @@ function pointsCell(user) {
   ];
 }
 
-function signInCell(user) {
+/** Only locked-out people get anything in this column: a lock that is also the way to open it. */
+function lockedCell(user) {
   if (!user.locked) return null;
-  return [
-    h('span', { class: 'chip chip-danger', title: 'Locked for 15 minutes after five wrong PINs' }, icon('lock'), 'Locked'),
-    h('button', {
-      type: 'button', class: 'linkbtn', 'aria-label': `Unlock ${user.name}`,
-      onClick: (event) => unlockParticipant(user.id, event.currentTarget),
-    }, 'Unlock'),
-  ];
+  return h('button', {
+    type: 'button', class: 'unlock', 'aria-label': `Unlock ${user.name}`,
+    title: 'Locked out after too many wrong PINs. Press to let them sign in again.',
+    onClick: (event) => unlockParticipant(user.id, event.currentTarget),
+  }, icon('lock'), 'Unlock');
 }
 
 function rowActions(user) {
@@ -141,8 +144,16 @@ function row(user, { phase, settings }) {
     h('td', { class: 'c-joined_at', dataset: { label: 'Joined' } }, formatInstantDay(user.joined_at, settings.timezone)),
     h('td', { class: 'c-email' }, h('span', { class: 'cell-clip', title: user.email }, user.email)),
     h('td', { class: 'c-upload_count num', dataset: { label: 'Files' } }, user.upload_count > 0 ? user.upload_count : h('span', { class: 'muted' }, '–')),
-    h('td', { class: 'c-locked' }, signInCell(user)),
+    h('td', { class: 'c-locked', dataset: user.locked ? { label: 'Locked out' } : null }, lockedCell(user)),
     h('td', { class: 'c-actions' }, rowActions(user)));
+}
+
+function rowsFor(data) {
+  if (rowsBuiltFor !== data) {
+    rowsBuiltFor = data;
+    rowByUserId = new Map(data.users.map((user) => [user.id, row(user, data)]));
+  }
+  return rowByUserId;
 }
 
 function emptyMessage(total) {
@@ -170,6 +181,7 @@ function sortChoiceIndex() {
 }
 
 export function mount(root) {
+  rowsBuiltFor = null;
   const search = h('input', {
     id: 'participant-search', type: 'search', placeholder: 'Find a name or email…', autocomplete: 'off',
     'aria-label': 'Find a participant by name or email', value: query,
@@ -205,7 +217,7 @@ export function mount(root) {
     h('header', { class: 'view-head' },
       h('h1', { class: 'view-title', id: 'title-participants' }, 'Participants'),
       h('p', { class: 'view-lead' },
-        'Everyone who has joined. Use a row’s buttons to fix a check-in, edit details or tracker points, give a new PIN, or remove someone.')),
+        "Everyone who has joined. Use a row's buttons to fix a check-in, edit details or tracker points, give a new PIN, or remove someone.")),
     h('div', { class: 'toolbar' },
       h('label', { class: 'search' }, icon('search'), search),
       h('label', { class: 'sort-pick' }, h('span', null, 'Sort by'), sortSelect),
@@ -220,7 +232,8 @@ export function render(data) {
   const total = data.users.length;
 
   fill(nodes.head, COLUMNS.map(headerCell), h('th', { scope: 'col', class: 'c-actions' }, h('span', { class: 'visually-hidden' }, 'Actions')));
-  fill(nodes.body, sortedUsers(found).map((user) => row(user, data)));
+  const rows = rowsFor(data);
+  fill(nodes.body, sortedUsers(found).map((user) => rows.get(user.id)));
   nodes.table.hidden = found.length === 0;
   fill(nodes.empty, found.length === 0 && emptyMessage(total));
   nodes.count.textContent = found.length === total

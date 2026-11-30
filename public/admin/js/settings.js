@@ -193,8 +193,9 @@ function calendarWarning(values, calendarChanges, loggedActivities) {
     h('p', null, `${plural(loggedActivities, 'activity', 'activities')} ${loggedActivities === 1 ? 'has' : 'have'} already been logged. If you go ahead:`),
     h('ul', { class: 'loss-list' },
       h('li', null, 'Check-ins on days outside the new dates stop counting. They are kept, and count again if you change the dates back.'),
-      h('li', null, 'Everyone’s points, days and streaks are worked out again straight away, so the leaderboard can change.'),
-      h('li', null, 'Challenge weeks are counted from the first day, so a new first day moves which days share a week.')),
+      h('li', null, "Everyone's points, days and streaks are worked out again straight away, so the leaderboard can change."),
+      calendarChanges.includes('start_date')
+        && h('li', null, 'Challenge weeks are counted from the first day, so a new first day moves which days share a week.')),
   ];
 }
 
@@ -291,6 +292,11 @@ function passwordSection() {
     error,
     h('div', null, submit)));
   return form;
+}
+
+/** True while the settings form holds edits that have not been saved. */
+export function hasUnsavedChanges() {
+  return baseline !== null && changedKeys(readValues()).length > 0;
 }
 
 export function mount(root) {

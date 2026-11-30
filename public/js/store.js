@@ -28,16 +28,21 @@ function notify() {
 // the server. `clockOffset` is "server now minus device now", taken from server_time and
 // corrected by half the round trip of the request that carried it.
 
-const CLOCK_DRIFT_MS = 1000;
+const CLOCK_TOLERANCE_MS = 1000;
 let clockOffset = 0;
 let bestRoundTrip = Infinity;
 
 function syncClock(serverTime, sentAt, receivedAt) {
   const roundTrip = receivedAt - sentAt;
   const offset = Date.parse(serverTime) + roundTrip / 2 - receivedAt;
-  // A quicker answer is a better measurement; a big disagreement means the device clock
-  // was changed or the device slept. Small jitter is ignored so the ticker never stutters.
-  if (roundTrip < bestRoundTrip || Math.abs(offset - clockOffset) > CLOCK_DRIFT_MS) {
+  // The server read its clock somewhere inside the round trip, so a measurement is only
+  // good to half of it. A quicker answer is a better measurement. A slower one is used
+  // only when it disagrees by more than its own uncertainty, which means the device
+  // clock was changed or the device slept. Anything else is jitter, and ignoring it
+  // keeps the ticker from stuttering.
+  const isTighter = roundTrip < bestRoundTrip;
+  const disagrees = Math.abs(offset - clockOffset) > roundTrip / 2 + CLOCK_TOLERANCE_MS;
+  if (isTighter || disagrees) {
     clockOffset = offset;
     bestRoundTrip = roundTrip;
   }

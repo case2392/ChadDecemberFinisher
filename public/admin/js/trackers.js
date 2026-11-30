@@ -40,7 +40,7 @@ async function confirmDelete(upload, owner) {
     title: 'Delete this file?',
     body: [
       h('p', null, h('b', { class: 'wrap-anywhere' }, upload.filename)),
-      h('p', null, `${formatBytes(upload.size)}, uploaded by ${upload.user_name}. The file is deleted for good and cannot be downloaded again. ${kept}`),
+      h('p', null, `Uploaded by ${upload.user_name} (${formatBytes(upload.size)}). The file is deleted for good and cannot be downloaded again. ${kept}`),
     ],
     confirmLabel: 'Delete file',
     run: async () => setOverview(await api.delete(`/api/admin/uploads/${upload.id}`)),
@@ -53,8 +53,7 @@ function row(upload, timeZone) {
   return h('tr', { dataset: { uploadId: upload.id } },
     h('td', { class: 'c-person' }, h('span', { class: 'cell-clip', title: upload.user_name }, upload.user_name)),
     h('td', { class: 'c-file' },
-      icon('file', 'ic file-ic'),
-      h('span', { class: 'cell-clip', title: upload.filename }, upload.filename)),
+      h('div', { class: 'file-name' }, icon('file', 'ic file-ic'), h('span', null, upload.filename))),
     h('td', { class: 'c-size num', dataset: { label: 'Size' } }, formatBytes(upload.size)),
     h('td', { class: 'c-when', dataset: { label: 'Uploaded' } }, formatInstant(upload.created_at, timeZone)),
     h('td', { class: 'c-credit', dataset: { label: 'Tracker points' } }, creditCell(owner)),

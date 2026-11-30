@@ -7,7 +7,7 @@ import { fill, h, icon } from './dom.js';
 import { characterCount, formatBytes, formatInstantDay, formatNumber, plural } from './format.js';
 import { findUser, getOverview, setOverview, uploadsOf } from './store.js';
 import {
-  busyWhile, button, copyButton, field, formError, linkButton, notice, showFieldErrors, showFormError, toast,
+  busyWhile, copyButton, field, formError, linkButton, notice, showFieldErrors, showFormError, toast,
 } from './ui.js';
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -146,7 +146,7 @@ export function openEditParticipant(userId, { focusTrackerPoints = false } = {})
       try {
         setOverview(await busyWhile(save, () => api.patch(userPath(user.id), changes)));
         dialog.close();
-        toast(`Saved changes for ${values.name}.`);
+        toast(`${values.name}: changes saved.`);
       } catch (failure) {
         if (failure.field in inputs) showFieldErrors(dialog.body, { [failure.field]: failure.message });
         else showFormError(error, failure.message);

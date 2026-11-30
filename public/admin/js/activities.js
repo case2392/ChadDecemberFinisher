@@ -187,6 +187,12 @@ function activeRow(activity, activeInTier, tier) {
 
 function editRow(activity, data) {
   const preview = h('p', { class: 'act-preview', 'aria-live': 'polite' });
+  const error = h('p', { class: 'field-error', role: 'alert', hidden: !open.error }, open.error);
+  // A complaint about the last attempt goes away as soon as the organizer starts fixing it.
+  const clearError = () => {
+    open.error = '';
+    error.hidden = true;
+  };
   const showPreview = () => {
     const typed = open.points.trim();
     const points = pointsProblem(typed) ? activity.points : Number(typed);
@@ -198,25 +204,29 @@ function editRow(activity, data) {
   };
   const labelInput = h('input', {
     id: `act-label-${activity.id}`, class: 'input', type: 'text', autocomplete: 'off', value: open.label,
-    onInput: (event) => { open.label = event.target.value; },
+    onInput: (event) => {
+      open.label = event.target.value;
+      clearError();
+    },
   });
   const pointsInput = h('input', {
     id: `act-points-${activity.id}`, class: 'input input-number', type: 'text', inputmode: 'numeric', autocomplete: 'off',
     value: open.points,
     onInput: (event) => {
       open.points = event.target.value;
+      clearError();
       showPreview();
     },
   });
   showPreview();
 
   return h('li', { class: 'act-row is-open', dataset: { activityId: activity.id } },
-    h('form', { class: 'act-form', novalidate: true, onSubmit: (event) => { event.preventDefault(); saveEdit(activity); } },
+    h('form', { novalidate: true, onSubmit: (event) => { event.preventDefault(); saveEdit(activity); } },
       h('div', { class: 'act-fields' },
         h('div', { class: 'field' }, h('label', { for: labelInput.id }, 'Label'), labelInput),
-        h('div', { class: 'field field-points' }, h('label', { for: pointsInput.id }, 'Points'), pointsInput)),
+        h('div', { class: 'field' }, h('label', { for: pointsInput.id }, 'Points'), pointsInput)),
       preview,
-      h('p', { class: 'field-error', role: 'alert', hidden: !open.error }, open.error),
+      error,
       h('div', { class: 'act-confirm-buttons' },
         h('button', { type: 'submit', class: 'btn btn-primary btn-small' }, h('span', null, 'Save')),
         button('Cancel', { class: 'btn-ghost btn-small', onClick: () => closeRow(activity.id) }))));
@@ -226,10 +236,10 @@ function confirmRow(activity, data) {
   const archiving = open.kind === 'archive';
   const without = data.activities.filter((entry) => entry.id !== activity.id);
   const question = archiving
-    ? 'Archive this activity? It disappears from everyone’s check-in list and from the trackers. '
+    ? "Archive this activity? It disappears from everyone's check-in list and from the trackers. "
       + (activity.times_logged > 0 ? `The ${plural(activity.times_logged, 'time')} it was logged keep their points. ` : '')
       + 'You can restore it later. '
-    : 'Delete this activity for good? It was never logged, so nobody’s score changes. ';
+    : "Delete this activity for good? It was never logged, so nobody's score changes. ";
   const run = archiving
     ? () => changeOrToast(() => api.patch(`/api/admin/activities/${activity.id}`, { archived: true }), `Archived “${activity.label}”.`)
     : () => changeOrToast(() => api.delete(`/api/admin/activities/${activity.id}`), `Deleted “${activity.label}”.`);
@@ -280,6 +290,11 @@ function addForm(tier, activeInTier) {
   const draft = drafts[tier.key];
   const labelId = `add-${tier.key}-label`;
   const pointsId = `add-${tier.key}-points`;
+  const error = h('p', { class: 'field-error', id: `${labelId}-error`, role: 'alert', hidden: !draft.error }, draft.error);
+  const clearError = () => {
+    draft.error = '';
+    error.hidden = true;
+  };
   return h('form', {
     class: 'add-act', novalidate: true,
     onSubmit: (event) => { event.preventDefault(); addActivity(tier, event.currentTarget); },
@@ -291,16 +306,22 @@ function addForm(tier, activeInTier) {
       h('input', {
         id: labelId, name: 'label', class: 'input', type: 'text', autocomplete: 'off', value: draft.label,
         'aria-describedby': `${labelId}-error`,
-        onInput: (event) => { draft.label = event.target.value; },
+        onInput: (event) => {
+          draft.label = event.target.value;
+          clearError();
+        },
       })),
-    h('div', { class: 'field field-points' },
+    h('div', { class: 'field' },
       h('label', { for: pointsId }, 'Points'),
       h('input', {
         id: pointsId, name: 'points', class: 'input input-number', type: 'text', inputmode: 'numeric', autocomplete: 'off',
         value: draft.points ?? usualPoints(activeInTier),
-        onInput: (event) => { draft.points = event.target.value; },
+        onInput: (event) => {
+          draft.points = event.target.value;
+          clearError();
+        },
       }))),
-  h('p', { class: 'field-error', id: `${labelId}-error`, role: 'alert', hidden: !draft.error }, draft.error),
+  error,
   h('button', { type: 'submit', class: 'btn btn-ghost btn-small' }, icon('plus'), h('span', null, 'Add activity')));
 }
 

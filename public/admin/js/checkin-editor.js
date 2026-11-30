@@ -41,6 +41,7 @@ export function openCheckinEditor(userId, initialDate) {
   const activityById = new Map(activities.map((activity) => [activity.id, activity]));
   const lastOpenDay = phase.today < settings.end_date ? phase.today : settings.end_date;
   const challengeDays = listDates(settings.start_date, settings.end_date);
+  const spansMonths = settings.start_date.slice(0, 7) !== settings.end_date.slice(0, 7);
 
   const state = {
     user: listed,
@@ -98,7 +99,7 @@ export function openCheckinEditor(userId, initialDate) {
     if (logged) classes.push(`heat-${heatLevel(logged, scoring.daily_count)}`);
     if (date === phase.today) classes.push('is-today');
     if (date === state.date) classes.push('is-selected');
-    const showMonth = index === 0 || dayOfMonth(date) === 1;
+    const showMonth = spansMonths && (index === 0 || dayOfMonth(date) === 1);
     const summary = future ? 'not reached yet' : logged ? `${pointsLabel(logged.points)} logged` : 'nothing logged';
     return h('button', {
       type: 'button', class: classes.join(' '), disabled: future,
@@ -119,7 +120,7 @@ export function openCheckinEditor(userId, initialDate) {
         WEEKDAY_INITIALS.map((initial) => h('span', { class: 'wd', 'aria-hidden': 'true' }, initial)),
         leading,
         challengeDays.map(dayButton)),
-      h('p', { class: 'hint' }, 'The small number is the points logged that day. Days after today cannot be logged yet.'));
+      h('p', { class: 'hint' }, 'The small number is the points logged that day and the dot marks today. Days after today cannot be logged yet.'));
   }
 
   function activityRow(activity) {
@@ -182,16 +183,18 @@ export function openCheckinEditor(userId, initialDate) {
       fill(section.querySelector('.tier-tally'), h('b', null, done), `/${tierActivities.length}`);
     }
     const dirty = isDirty();
+    const justSaved = !dirty && state.outcome?.date === state.date;
     nodes.save.disabled = !dirty;
-    nodes.status.textContent = dirty ? 'Not saved yet' : '';
+    nodes.status.textContent = dirty ? 'Not saved yet' : justSaved ? 'Saved' : '';
     nodes.status.classList.toggle('is-dirty', dirty);
+    nodes.status.classList.toggle('is-saved', justSaved);
   }
 
   function outcomeNotice() {
     if (!state.outcome || state.outcome.date !== state.date) return null;
     const { ignored, points } = state.outcome;
     if (ignored.length === 0) {
-      return notice('ok', h('p', null, `Saved. ${formatDay(state.date)} now counts ${pointsLabel(points)} for ${state.user.name}.`));
+      return notice('ok', h('p', null, `Saved for ${state.user.name}: ${formatDay(state.date)} now counts ${pointsLabel(points)}.`));
     }
     return notice('warn',
       h('p', null, h('b', null, `Saved, but ${ignored.length === 1 ? 'one activity was' : `${ignored.length} activities were`} not counted:`)),
@@ -255,6 +258,8 @@ export function openCheckinEditor(userId, initialDate) {
       state.outcome = { date, ignored: result.saved.ignored, points: result.saved.points };
       renderTotals();
       showDay(date);
+      // The outcome sits above the list, which may be scrolled out of sight after ticking the last rows.
+      nodes.day.querySelector('.notice').scrollIntoView({ block: 'center' });
       // The table behind this dialog shows ranks and totals too; bring it up to date.
       loadOverview().catch(() => {});
     } catch (failure) {

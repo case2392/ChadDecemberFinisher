@@ -253,7 +253,14 @@ export function createTodayView({ saver, openDate }) {
     const groups = groupByTier(state.activities);
     const [weekday, monthDay] = [weekdayName(selectedDate), shortDate(selectedDate)];
     const dayNumber = diffDays(selectedDate, state.settings.start_date) + 1;
-    parts = { rows: new Map(), ring: buildRing(groups.daily.length), tally: null, points: el('b', {}), saveSlot: el('div', { class: 'save-slot', role: 'status', 'aria-live': 'polite' }) };
+    parts = {
+      rows: new Map(),
+      ring: buildRing(groups.daily.length),
+      tally: null,
+      points: el('b', {}),
+      saveSlot: el('div', { class: 'save-slot', role: 'status', 'aria-live': 'polite' }),
+      announcer: el('p', { class: 'sr-only', role: 'status' }),
+    };
     statusKey = '';
 
     root.className = 'view view-today is-checkin';
@@ -265,9 +272,10 @@ export function createTodayView({ saver, openDate }) {
             el('h1', { class: 'page-title' }, `${weekday},`, el('br'), monthDay),
             el('p', { class: 'today-pts' }, parts.points, el('span', {}, pointsCaption(selectedDate, phase)))),
           parts.ring.root),
-        el('div', { class: 'today-bar' }, dateSwitcher(phase), parts.saveSlot),
+        el('div', { class: phase.editable_dates.length > 1 ? 'today-bar has-seg' : 'today-bar' }, dateSwitcher(phase), parts.saveSlot),
         el('p', { class: 'quiet' }, STANDING_NOTE),
-        lastCallNotice(state)),
+        lastCallNotice(state),
+        parts.announcer),
       el('div', { class: 'today-main' },
         state.activities.length === 0 && el('p', { class: 'tier-empty' }, 'The organizer has not added any activities yet.'),
         TIER_KEYS.filter((tier) => groups[tier].length > 0).map((tier) => tierSection(tier, groups[tier], state))));
@@ -296,15 +304,14 @@ export function createTodayView({ saver, openDate }) {
     const hasEntry = serverIds(selectedDate).length > 0 || savedThisVisit.has(selectedDate);
     const key = `${status}:${status === 'saved' && !hasEntry ? 'empty' : ''}`;
     if (key === statusKey) return;
-    if (status === 'error' && !statusKey.startsWith('error')) {
-      toast("Couldn't save. Your ticks are still here and we'll keep trying.", { error: true });
-    }
     statusKey = key;
 
     if (status === 'saving') {
       fill(parts.saveSlot, el('span', { class: 'saved is-saving' }, el('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Saving…'));
     } else if (status === 'error') {
-      fill(parts.saveSlot, el('button', { class: 'saved is-error', type: 'button', onclick: () => saver.flush() }, icon('retry'), "Couldn't save — retry"));
+      // Beside the day switcher on a phone there is only room for the short form.
+      fill(parts.saveSlot, el('button', { class: 'saved is-error', type: 'button', 'aria-label': "Couldn't save — retry", onclick: () => saver.flush() },
+        icon('retry'), el('span', { class: 'saved-long' }, "Couldn't save — retry"), el('span', { class: 'saved-short' }, 'Retry')));
     } else if (hasEntry) {
       fill(parts.saveSlot, el('span', { class: 'saved' }, 'Saved', icon('check')));
     } else {
@@ -361,12 +368,15 @@ export function createTodayView({ saver, openDate }) {
     document.body.append(celebration);
     const shown = celebration;
     setTimeout(() => shown.remove(), CELEBRATION_MS);
-    toast(`Perfect day: all ${dailyCount} daily activities done.`);
+    // The animation is decoration; this sentence is what a screen reader hears.
+    parts.announcer.textContent = `Perfect day: all ${dailyCount} daily activities done.`;
   }
 
   // ---------------------------------------------------------------- lifecycle
 
   function update() {
+    // The saver can report a change in the instant between signing out and this view being replaced.
+    if (!store.me) return;
     const { state } = store;
     const { phase } = state;
     if (phase.status === 'before') {

@@ -58,7 +58,8 @@ export function closeAllDialogs() {
 
 /**
  * Asks before doing something that cannot be undone. `body` says exactly what will be
- * lost. With `typeToConfirm` the confirm button stays off until that word is typed.
+ * lost. With `typeToConfirm` the confirm button stays off until that word is typed
+ * (capitals or not: the field shows it in capitals either way).
  * `run` does the work; if it throws, its message is shown and the dialog stays open.
  * Resolves true when the action ran, false when the organizer backed out.
  */
@@ -73,11 +74,11 @@ export function confirmAction({ title, eyebrow, body, confirmLabel, cancelLabel 
     if (typeToConfirm) {
       typed = h('input', {
         id: `confirm-word-${nextId++}`, class: 'input input-confirm', type: 'text', autocomplete: 'off',
-        autocapitalize: 'characters', spellcheck: 'false', 'aria-label': `Type ${typeToConfirm} to confirm`,
+        autocapitalize: 'characters', spellcheck: 'false', placeholder: typeToConfirm,
       });
       confirmButton.disabled = true;
       typed.addEventListener('input', () => {
-        confirmButton.disabled = typed.value.trim() !== typeToConfirm;
+        confirmButton.disabled = typed.value.trim().toUpperCase() !== typeToConfirm;
       });
     }
 
@@ -88,7 +89,7 @@ export function confirmAction({ title, eyebrow, body, confirmLabel, cancelLabel 
       body: [
         body,
         typed && h('div', { class: 'confirm-word' },
-          h('label', { for: typed.id }, 'Type ', h('b', null, typeToConfirm), ' in capital letters to confirm'),
+          h('label', { for: typed.id }, 'To confirm, type ', h('b', null, typeToConfirm), ' here'),
           typed),
         error,
       ],

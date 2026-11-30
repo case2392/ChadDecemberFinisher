@@ -13,6 +13,8 @@ const TOAST_MS = { ok: 4500, error: 9000 };
 
 /** A short message at the bottom of the screen. Errors stay longer and are announced at once. */
 export function toast(message, kind = 'ok') {
+  // When the session has just ended the gate explains it; a leftover "that failed" would only confuse.
+  if (document.getElementById('app').hidden) return;
   const node = h('div', { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' },
     icon(kind === 'error' ? 'alert' : 'check'),
     h('span', { class: 'toast-text' }, message),
@@ -58,17 +60,15 @@ export function field({ label, note, hint, control, key = control.id }) {
     h('p', { class: 'field-error', id: errorId, role: 'alert', hidden: true }));
 }
 
-/** Shows `message` under the field named `key` inside `scope`, or clears it when empty. Returns whether the field exists. */
-export function setFieldError(scope, key, message) {
+/** Shows `message` under the field named `key` inside `scope`, or clears it when empty. */
+function setFieldError(scope, key, message) {
   const node = scope.querySelector(`[data-field="${key}"]`);
-  if (!node) return false;
   const error = node.querySelector('.field-error');
   const control = node.querySelector('input, textarea, select');
   error.textContent = message ?? '';
   error.hidden = !message;
   if (message) control.setAttribute('aria-invalid', 'true');
   else control.removeAttribute('aria-invalid');
-  return true;
 }
 
 export function clearFieldErrors(scope) {
@@ -80,7 +80,9 @@ export function showFieldErrors(scope, errors) {
   clearFieldErrors(scope);
   const keys = Object.keys(errors);
   for (const key of keys) setFieldError(scope, key, errors[key]);
-  scope.querySelector(`[data-field="${keys[0]}"] :is(input, textarea, select)`)?.focus();
+  const first = scope.querySelector(`[data-field="${keys[0]}"]`);
+  first?.querySelector('input, textarea, select').focus({ preventScroll: true });
+  first?.scrollIntoView({ block: 'center' });
 }
 
 /** A boxed message: `kind` is info, ok, warn or danger. */

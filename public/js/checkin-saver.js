@@ -45,6 +45,7 @@ export function createCheckinSaver({ save, onIgnored, onRefused, onSettled }) {
   }
 
   function adopt(entry, sentVersion, saved) {
+    entry.failed = false;
     if (entry.version === sentVersion) {
       entry.desired = new Set(saved.activities);
       entry.syncedVersion = entry.version;
@@ -85,7 +86,6 @@ export function createCheckinSaver({ save, onIgnored, onRefused, onSettled }) {
       for (let next = nextDirty(); next; next = nextDirty()) {
         const [date, entry] = next;
         const sentVersion = entry.version;
-        entry.failed = false;
         changed();
         try {
           const body = await save(date, [...entry.desired].sort((a, b) => a - b), { keepalive });
@@ -137,6 +137,11 @@ export function createCheckinSaver({ save, onIgnored, onRefused, onSettled }) {
       return entry.failed && !saving ? 'error' : 'saving';
     },
 
+    /** True from a failed save until that day is saved after all; automatic retries in between do not clear it. */
+    isFailing() {
+      return [...days.values()].some((entry) => entry.failed);
+    },
+
     /** True while any day still has taps the server has not confirmed. */
     hasUnsaved() {
       return nextDirty() !== null;
@@ -153,8 +158,10 @@ export function createCheckinSaver({ save, onIgnored, onRefused, onSettled }) {
     reset() {
       clearTimeout(debounceTimer);
       clearTimeout(retryTimer);
+      const hadDays = days.size > 0;
       days.clear();
       failures = 0;
+      if (hadDays) changed();
     },
 
     flush,

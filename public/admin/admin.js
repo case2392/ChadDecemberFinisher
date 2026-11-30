@@ -16,7 +16,7 @@ import * as trackers from './js/trackers.js';
 
 const VIEWS = { overview, participants, trackers, activities, settings, danger };
 const DEFAULT_VIEW = 'overview';
-const STALE_AFTER_MS = 60_000;
+const STALE_AFTER_MS = 30_000;
 
 const byId = (id) => document.getElementById(id);
 let signedIn = false;
@@ -66,6 +66,7 @@ function leaveApp(reason) {
   clearOverview();
   byId('app').hidden = true;
   for (const key of Object.keys(VIEWS)) fill(byId(`view-${key}`));
+  fill(byId('toasts'));
   showGate(reason);
 }
 
@@ -105,20 +106,33 @@ async function refreshNow() {
   }
 }
 
-/** Coming back to the tab after a while: quietly fetch fresh numbers unless the organizer is mid-task. */
+/**
+ * Coming back to the tab or opening another section after a while: quietly fetch fresh
+ * numbers, unless a dialog is open. A failed background refresh leaves the last numbers
+ * on screen; a 401 still returns to the gate.
+ */
 function refreshIfStale() {
   if (!signedIn || document.visibilityState !== 'visible') return;
-  if (performance.now() - loadedAt < STALE_AFTER_MS) return;
-  if (document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, select')) return;
-  // A failed background refresh leaves the last numbers on screen; a 401 still returns to the gate.
+  if (performance.now() - loadedAt < STALE_AFTER_MS || document.querySelector('dialog[open]')) return;
   loadOverview().catch(() => {});
+}
+
+/** Redraws the current section without taking the keyboard away from a field being typed in. */
+function renderKeepingFocus(data) {
+  const focused = document.activeElement;
+  const selection = focused?.matches('input, textarea') ? [focused.selectionStart, focused.selectionEnd] : null;
+  VIEWS[currentView()].render(data);
+  if (!focused?.id || focused.isConnected) return;
+  const replacement = byId(focused.id);
+  replacement?.focus();
+  if (selection && replacement?.matches('input, textarea')) replacement.setSelectionRange(...selection);
 }
 
 subscribe((data) => {
   loadedAt = performance.now();
   if (!signedIn) return;
   renderMasthead(data);
-  VIEWS[currentView()].render(data);
+  renderKeepingFocus(data);
 });
 setSessionEndedHandler(() => {
   if (signedIn) leaveApp('Your session has ended. Sign in again to carry on.');
@@ -132,8 +146,13 @@ window.addEventListener('hashchange', () => {
   if (!signedIn) return;
   showCurrentView();
   window.scrollTo(0, 0);
+  refreshIfStale();
 });
 document.addEventListener('visibilitychange', refreshIfStale);
+// Closing the tab with half-edited settings asks first; the browser words the question itself.
+window.addEventListener('beforeunload', (event) => {
+  if (signedIn && settings.hasUnsavedChanges()) event.preventDefault();
+});
 byId('sign-out').addEventListener('click', signOut);
 byId('refresh').addEventListener('click', (event) => busyWhile(event.currentTarget, refreshNow));
 byId('boot-retry').addEventListener('click', boot);

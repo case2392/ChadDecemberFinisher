@@ -235,7 +235,7 @@ export function render(data) {
     viewHead(),
     phaseBlock(data),
     statsRow(data),
-    h('div', { class: 'cols cols-overview' },
+    h('div', { class: 'cols-overview' },
       peopleBlock(data),
       h('div', { class: 'stack' }, attentionBlock(data), exportsBlock(), shareBlock())));
 }

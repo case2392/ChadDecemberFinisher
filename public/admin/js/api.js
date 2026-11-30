@@ -5,7 +5,7 @@ const LOGIN_PATH = '/api/admin/login';
 const NETWORK_MESSAGE = "Couldn't reach the server. Check your connection and try again.";
 const UNREADABLE_MESSAGE = "The server sent an answer this page couldn't read. Try again in a moment.";
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor({ status, code, message, field }) {
     super(message);
     this.name = 'ApiError';
