@@ -5,7 +5,7 @@
 import { createCheckinSaver } from './js/checkin-saver.js';
 import { el, fill, icon } from './js/dom.js';
 import { monthName, weekdayDate } from './js/format.js';
-import { loadMe, now, refreshMe, refreshState, saveCheckin, signOut, store, subscribe } from './js/store.js';
+import { loadEverything, now, refreshMe, refreshState, saveCheckin, signOut, store, subscribe } from './js/store.js';
 import { monthScope } from './js/tiers.js';
 import { toast } from './js/toast.js';
 import { createAuthView } from './js/views/auth.js';
@@ -305,7 +305,7 @@ async function start() {
     retryButton.setAttribute('aria-busy', 'true');
   }
   let meError = null;
-  await Promise.all([refreshState(), loadMe().catch((error) => { meError = error; })]);
+  await loadEverything().catch((error) => { meError = error; });
   if (!store.state || meError) {
     showStartupError(store.refreshError ?? meError);
     return;
@@ -325,6 +325,10 @@ async function start() {
     saver.flush();
   });
   window.addEventListener('pagehide', () => saver.flush({ keepalive: true }));
+  // Ticks that could not be saved yet live only in this page: ask before it is closed.
+  window.addEventListener('beforeunload', (event) => {
+    if (saver.isFailing()) event.preventDefault();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) saver.flush({ keepalive: true });
     else refresh();

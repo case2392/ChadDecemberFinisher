@@ -57,25 +57,12 @@ export function now() {
 
 let stateRequest = null;
 
-/**
- * Check-ins have their own opening time, which can be earlier than the kickoff. An
- * answer without it comes from a server that opens check-ins at the kickoff itself.
- */
-function withCheckinOpening(state) {
-  const { phase } = state;
-  if (phase.checkins_open_at === undefined) {
-    phase.checkins_open_at = phase.starts_at;
-    phase.checkins_open = phase.status !== 'before';
-  }
-  return state;
-}
-
 async function loadState() {
   const sentAt = Date.now();
   try {
     const body = await api('GET', '/api/state');
     syncClock(body.server_time, sentAt, Date.now());
-    store.state = withCheckinOpening(body);
+    store.state = body;
     store.refreshError = null;
   } catch (error) {
     store.refreshError = error;
@@ -102,9 +89,10 @@ export function refreshState() {
 let lastTicket = 0;
 let appliedTicket = 0;
 
-// Remembers on this device that nobody is signed in, so the next visit can skip the
-// /api/me request that could only answer 401. It is a hint and nothing more: the session
-// itself lives in an HttpOnly cookie, and when the hint is missing the server is asked.
+// Remembers on this device whether somebody is signed in, so start-up knows at once
+// whether to ask for the participant. It is a hint and nothing more: the session itself
+// lives in an HttpOnly cookie the page cannot see. Without a hint (a new browser, or
+// storage switched off) the server's own hint in /api/state decides.
 const SESSION_HINT_KEY = 'df:session';
 const SIGNED_IN = 'active';
 const SIGNED_OUT = 'none';
@@ -156,9 +144,21 @@ export async function refreshMe() {
   }
 }
 
-/** The start-up version of refreshMe: skipped when this device is known to be signed out. */
-export async function loadMe() {
-  if (readSessionHint() !== SIGNED_OUT) await refreshMe();
+/**
+ * Loads the challenge and, when somebody is signed in on this device, the participant.
+ * A visitor who has never signed in is not asked about at all: the answer could only be
+ * a 401. Resolves to whether the challenge state arrived; rejects when the participant
+ * could not be loaded for any reason other than being signed out.
+ */
+export async function loadEverything() {
+  const hint = readSessionHint();
+  if (hint === SIGNED_IN) {
+    const [stateLoaded] = await Promise.all([refreshState(), refreshMe()]);
+    return stateLoaded;
+  }
+  const stateLoaded = await refreshState();
+  if (stateLoaded && hint === null && store.state.session_hint.participant) await refreshMe();
+  return stateLoaded;
 }
 
 // Signing in or out in another tab of the same browser shows up here straight away.

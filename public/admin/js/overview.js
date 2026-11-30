@@ -2,10 +2,12 @@
 
 import { openCheckinEditor } from './checkin-editor.js';
 import { fill, h, icon } from './dom.js';
-import { formatDay, formatInstant, formatKickoff, formatNumber, plural, relativeDay } from './format.js';
+import {
+  formatCheckinOpening, formatDay, formatInstant, formatKickoff, formatNumber, plural, relativeDay,
+} from './format.js';
 import { showLockedFirst } from './participants.js';
-import { getOverview, loadOverview } from './store.js';
-import { button, copyButton, linkButton } from './ui.js';
+import { getOverview } from './store.js';
+import { button, copyButton, downloadLink } from './ui.js';
 
 const LIST_PREVIEW = 8;
 const EXPORTS = [
@@ -19,18 +21,22 @@ let showFullList = false;
 
 function phaseWords({ phase, settings }) {
   const lastDay = formatDay(settings.end_date);
+  const opening = `Check-ins open ${formatCheckinOpening(phase, settings)}.`;
   if (phase.status === 'before') {
     return {
-      chip: 'Not started',
-      headline: `Starts ${formatKickoff(phase, settings)}`,
-      detail: 'People can already join. Check-ins open at the kickoff.',
+      chip: phase.checkins_open ? 'Check-ins open' : 'Not started',
+      headline: `Kicks off ${formatKickoff(phase, settings)}`,
+      detail: phase.checkins_open
+        ? 'People can join and check in already. The elapsed timer on the public page starts at the kickoff.'
+        : `People can already join. ${opening}`,
     };
   }
   if (phase.status === 'live') {
+    const today = `Today is ${formatDay(phase.today)} (${phase.timezone_label}). The challenge runs through ${lastDay}.`;
     return {
       chip: 'Live',
       headline: `Day ${phase.day_number} of ${phase.total_days}`,
-      detail: `Today is ${formatDay(phase.today)} (${phase.timezone_label}). The challenge runs through ${lastDay}.`,
+      detail: phase.checkins_open ? today : `${today} ${opening}`,
     };
   }
   const stillOpen = phase.editable_dates.map(formatDay).join(' and ');
@@ -168,10 +174,11 @@ function standingsBlock({ users }) {
   return block('Final standings', String(users.length), previewList(rows));
 }
 
+/** Who has joined until check-ins open, who is quiet today while they run, the standings once it is over. */
 function peopleBlock(data) {
-  if (data.phase.status === 'before') return joinedBlock(data);
-  if (data.phase.status === 'live') return notLoggedBlock(data);
-  return standingsBlock(data);
+  if (!data.phase.checkins_open) return joinedBlock(data);
+  if (data.phase.status === 'after') return standingsBlock(data);
+  return notLoggedBlock(data);
 }
 
 function attentionItems({ users, uploads }) {
@@ -206,10 +213,8 @@ function exportsBlock() {
   return block('Download the numbers', null,
     h('ul', { class: 'exports' }, EXPORTS.map(({ type, title, text }) => h('li', null,
       h('div', { class: 'export-text' }, h('b', null, title), h('span', null, text)),
-      linkButton('CSV', `/api/admin/export?type=${type}`, {
-        iconName: 'download', class: 'btn-ghost btn-small', download: '', 'aria-label': `Download the ${title} CSV`,
-        // If the session has run out the link cannot say so; this request can, and returns to the gate.
-        onClick: () => loadOverview().catch(() => {}),
+      downloadLink('CSV', `/api/admin/export?type=${type}`, {
+        class: 'btn-ghost btn-small', id: `export-${type}`, 'aria-label': `Download the ${title} CSV`,
       })))),
     h('p', { class: 'hint' }, 'CSV files open in Excel, Numbers and Google Sheets.'));
 }

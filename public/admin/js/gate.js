@@ -19,12 +19,15 @@ function showSetupHelp(message) {
   byId('gate-lead').hidden = true;
 }
 
-/** Names the challenge on the gate. Purely cosmetic, so a failure is ignored. */
-async function showChallengeName() {
+/**
+ * Names the challenge on the gate. `settings` is passed when the caller has just read
+ * the public state; otherwise it is fetched. Purely cosmetic, so a failure is ignored.
+ */
+async function showChallengeName(settings) {
   try {
-    const { settings } = await api.get('/api/state');
-    byId('gate-title').textContent = settings.title;
-    byId('gate-subtitle').textContent = settings.subtitle;
+    const { title, subtitle } = settings ?? (await api.get('/api/state')).settings;
+    byId('gate-title').textContent = title;
+    byId('gate-subtitle').textContent = subtitle;
   } catch {
     // The generic heading already in the page stays.
   }
@@ -58,9 +61,12 @@ export function initGate(onSignedIn) {
   });
 }
 
-/** Shows the gate, optionally with a line saying why the organizer is seeing it again. */
-export async function showGate(info) {
-  await showChallengeName();
+/**
+ * Shows the gate, optionally with a line saying why the organizer is seeing it again and
+ * with the public settings when they are already at hand.
+ */
+export async function showGate(info, settings) {
+  await showChallengeName(settings);
   showError(null);
   const infoLine = byId('gate-info');
   infoLine.textContent = info ?? '';

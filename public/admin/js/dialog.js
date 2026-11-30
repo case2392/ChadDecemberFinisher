@@ -6,6 +6,21 @@ import { busyWhile, formError, showFormError } from './ui.js';
 let nextId = 1;
 
 /**
+ * Puts the keyboard back where it was before a dialog opened. The browser does this by
+ * itself while that element is still on the page, but a change made in the dialog
+ * usually redraws the table behind it and replaces the button that opened it. The
+ * replacement carries the same id; when even that is gone (the row was removed), focus
+ * goes to the top of the section.
+ */
+function returnFocus(opener) {
+  // Closing a dialog that sits on top of another leaves the keyboard in the one underneath.
+  if (document.querySelector('dialog[open]')) return;
+  if (!opener || opener === document.body) return;
+  const replacement = opener.isConnected ? opener : opener.id && document.getElementById(opener.id);
+  (replacement || document.getElementById('main')).focus({ preventScroll: true });
+}
+
+/**
  * Opens a modal dialog and returns `{ element, body, close, requestClose }`; `requestClose`
  * closes it the way the close button does, asking `mayClose` first.
  *
@@ -13,8 +28,12 @@ let nextId = 1;
  * - `onSubmit`: when given, the dialog is a form and footer buttons of type "submit" trigger it.
  * - `mayClose`: asked (and awaited) before the close button or Escape closes the dialog.
  * - `onClosed`: runs once the dialog has gone, however it was closed.
+ * - `opener`: the control focus returns to afterwards; by default whatever has focus now.
+ *   Pass it on when one dialog follows another, so the second returns to the first one's opener.
  */
-export function openDialog({ title, eyebrow, size = 'form', body, footer, onSubmit, mayClose, onClosed }) {
+export function openDialog({
+  title, eyebrow, size = 'form', body, footer, onSubmit, mayClose, onClosed, opener = document.activeElement,
+}) {
   const titleId = `dialog-title-${nextId++}`;
   const requestClose = async () => {
     if (!mayClose || (await mayClose())) element.close();
@@ -43,6 +62,7 @@ export function openDialog({ title, eyebrow, size = 'form', body, footer, onSubm
   });
   element.addEventListener('close', () => {
     element.remove();
+    returnFocus(opener);
     onClosed?.();
   });
 

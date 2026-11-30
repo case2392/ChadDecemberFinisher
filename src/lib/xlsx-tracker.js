@@ -43,20 +43,22 @@ const NAME_ROW = 3;
 const TOTAL_ROW = 4;
 const FIRST_BLOCK_ROW = 6;
 
-const INK = 'FF1B2633';
-const WHITE = 'FFFFFFFF';
-const MUTED = 'FF5B6B7C';
-const FIELD_FILL = 'FFF1F4F7';
-// Ember for daily, frost for weekly, gold for monthly, as on the site: a strong shade
-// for the block's heading and a pale one for its counts.
+// The site's "Daylight" palette (public/tokens.css), as the ARGB values a workbook needs.
+const INK = 'FF17160F';
+const PAPER = 'FFFFFDF8';
+const MUTED = 'FF6A6558';
+const FIELD_FILL = 'FFEDE6D8';
+// Cobalt for daily, pine for weekly, amber for monthly, as on the site: the tier's own
+// colour for the block's heading, with the text colour that reads on it, and its pale
+// wash for the counts.
 const TIER_FILLS = {
-  daily: { head: 'FFFF9F5A', tint: 'FFFFEADB' },
-  weekly: { head: 'FF7DD3FC', tint: 'FFE2F5FE' },
-  monthly: { head: 'FFFFD45E', tint: 'FFFFF4D1' },
+  daily: { head: 'FF2438DC', text: PAPER, tint: 'FFE3E6F8' },
+  weekly: { head: 'FF14694F', text: PAPER, tint: 'FFDCEBE1' },
+  monthly: { head: 'FFB87800', text: INK, tint: 'FFF4E6C4' },
 };
 
-const GRID_LINE = { style: 'thin', color: 'FF9AA7B4' };
-const WEEK_LINE = { style: 'medium', color: 'FF3A4B5F' };
+const GRID_LINE = { style: 'thin', color: 'FF8E8573' };
+const WEEK_LINE = { style: 'medium', color: INK };
 const GRID_BORDER = { left: GRID_LINE, right: GRID_LINE, top: GRID_LINE, bottom: GRID_LINE };
 const BOLD = { bold: true };
 const CENTRED = { horizontal: 'center', vertical: 'center' };
@@ -80,8 +82,8 @@ function commonLook(styles) {
     pts: styles.id({ border: GRID_BORDER, align: CENTRED }),
     box: styles.id({ font: BOLD, border: GRID_BORDER, align: CENTRED }),
     boxWeekStart: styles.id({ font: BOLD, border: { ...GRID_BORDER, left: WEEK_LINE }, align: CENTRED }),
-    totalBand: styles.id({ font: { bold: true, size: 12, color: WHITE }, fill: INK, align: INSET }),
-    totalValue: styles.id({ font: { bold: true, size: 12, color: WHITE }, fill: INK, align: CENTRED }),
+    totalBand: styles.id({ font: { bold: true, size: 12, color: PAPER }, fill: INK, align: INSET }),
+    totalValue: styles.id({ font: { bold: true, size: 12, color: PAPER }, fill: INK, align: CENTRED }),
     maximumLabel: styles.id({ align: INSET }),
     maximumValue: styles.id({ font: BOLD, align: CENTRED }),
     note: styles.id({ font: { italic: true, size: 9, color: MUTED }, align: INSET }),
@@ -89,11 +91,11 @@ function commonLook(styles) {
 }
 
 function tierLook(styles, key) {
-  const { head, tint } = TIER_FILLS[key];
-  const headFont = { bold: true, size: 9 };
+  const { head, text, tint } = TIER_FILLS[key];
+  const headFont = { bold: true, size: 9, color: text };
   return {
-    name: styles.id({ font: { bold: true, size: 11 }, fill: head, align: INSET }),
-    rule: styles.id({ font: { size: 9 }, fill: head, align: INSET }),
+    name: styles.id({ font: { bold: true, size: 11, color: text }, fill: head, align: INSET }),
+    rule: styles.id({ font: { size: 9, color: text }, fill: head, align: INSET }),
     head: styles.id({ font: headFont, fill: head, align: CENTRED }),
     headWeekStart: styles.id({ font: headFont, fill: head, border: { left: WEEK_LINE }, align: CENTRED }),
     count: styles.id({ font: BOLD, fill: tint, border: GRID_BORDER, align: CENTRED }),

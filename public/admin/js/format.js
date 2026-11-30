@@ -94,14 +94,20 @@ export function formatInstant(iso, timeZone) {
   return zoneFormatter(timeZone, true).format(new Date(iso));
 }
 
-/** The kickoff the way the public site words it: "Tue, Dec 1 at 3:00 PM Central Time". */
-export function formatKickoff(phase, settings) {
+/** A moment of the challenge the way the public site words it: "Tue, Dec 1 at 3:00 PM Central Time". */
+function formatMoment(iso, phase, settings) {
   const options = { timeZone: settings.timezone };
-  const instant = new Date(phase.starts_at);
+  const instant = new Date(iso);
   const day = new Intl.DateTimeFormat(LOCALE, { ...options, weekday: 'short', month: 'short', day: 'numeric' }).format(instant);
   const time = new Intl.DateTimeFormat(LOCALE, { ...options, hour: 'numeric', minute: '2-digit' }).format(instant);
   return `${day} at ${time} ${phase.timezone_label}`;
 }
+
+/** When the elapsed timer starts. */
+export const formatKickoff = (phase, settings) => formatMoment(phase.starts_at, phase, settings);
+
+/** When check-ins open, which is normally earlier on the first day than the kickoff. */
+export const formatCheckinOpening = (phase, settings) => formatMoment(phase.checkins_open_at, phase, settings);
 
 export function formatNumber(value) {
   return value.toLocaleString(LOCALE);

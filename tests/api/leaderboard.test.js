@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
-  CALENDAR, Client, EDITABLE_DEFAULTS, KICKOFF, addActivity, addMinutes, at, expectError, expectOk, getState, idsByTier, joinParticipant,
-  useTestChallenge,
+  CALENDAR, CHECKINS_OPEN, Client, EDITABLE_DEFAULTS, KICKOFF, addActivity, addMinutes, at, expectError, expectOk,
+  getState, idsByTier, joinParticipant, useTestChallenge,
 } from './helpers.js';
 
 const act = {};

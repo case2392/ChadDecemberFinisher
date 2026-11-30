@@ -1,6 +1,6 @@
-// The Leaderboard view: the hero with the elapsed ticker, "Why we do this" for
-// visitors, the podium and ranked list, and the recent-activity feed. It is the first
-// thing anyone sees when the link is shared, and it refreshes itself in place.
+// The Leaderboard view: the hero with the elapsed ticker, the team's logo, "Why we do
+// this" for visitors, the podium and ranked list, and the recent-activity feed. It is
+// the first thing anyone sees when the link is shared, and it refreshes itself in place.
 
 import { el, fill, icon, initialOf, scrollToElement } from '../dom.js';
 import { refitOnResize } from '../fit.js';
@@ -8,6 +8,7 @@ import {
   dateOfInstant, dateRange, formatNumber, formatTally, openingSentence, plural, shortDate, timeAgo,
 } from '../format.js';
 import { buildLockup, fitLockup } from '../lockup.js';
+import { logoBand, logoMarquee } from '../logo.js';
 import { now, store } from '../store.js';
 import { createTicker } from '../ticker.js';
 import { whySection } from '../why.js';
@@ -67,8 +68,9 @@ export function createBoardView({ openProfile }) {
   const feedSlot = el('div', {});
 
   const root = el('div', { class: 'view view-board' },
-    el('div', { class: 'col-hero' }, hero, whySlot),
-    el('div', { class: 'col-board' }, board, feedSlot));
+    el('div', { class: 'col-hero' }, hero, logoBand(), whySlot),
+    el('div', { class: 'col-board' }, board, feedSlot),
+    logoMarquee());
 
   let identityKey = '';
   let whyKey = null;

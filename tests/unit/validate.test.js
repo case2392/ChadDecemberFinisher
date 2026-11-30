@@ -44,7 +44,7 @@ describe('names', () => {
   test('rejects control characters and drops invisible marks', () => {
     assertInvalid(() => cleanName('Sam\u0000Lee'), 'name');
     assertInvalid(() => cleanName('Sam\u001bLee'), 'name');
-    assert.equal(cleanName('Sam​ Lee‮'), 'Sam Lee');
+    assert.equal(cleanName('Sam\u200B Lee\u202E'), 'Sam Lee');
   });
 
   test('nameKey makes names that differ only by case the same', () => {

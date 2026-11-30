@@ -14,34 +14,11 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseHeaderRules } from '../src/lib/static-rules.js';
+import { MAX_PACKED_BYTES, STATIC_FILE_TYPES, parseHeaderRules } from '../src/lib/static-rules.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicDir = path.join(root, 'public');
 const outFile = path.join(root, 'src', 'generated', 'static-files.js');
-
-// Extension → [content type, is text]. Anything not listed here is not packed.
-const TYPES = {
-  '.html': ['text/html; charset=utf-8', true],
-  '.css': ['text/css; charset=utf-8', true],
-  '.js': ['text/javascript; charset=utf-8', true],
-  '.mjs': ['text/javascript; charset=utf-8', true],
-  '.json': ['application/json; charset=utf-8', true],
-  '.webmanifest': ['application/manifest+json; charset=utf-8', true],
-  '.svg': ['image/svg+xml; charset=utf-8', true],
-  '.txt': ['text/plain; charset=utf-8', true],
-  '.xml': ['application/xml; charset=utf-8', true],
-  '.woff2': ['font/woff2', false],
-  '.png': ['image/png', false],
-  '.jpg': ['image/jpeg', false],
-  '.jpeg': ['image/jpeg', false],
-  '.webp': ['image/webp', false],
-  '.gif': ['image/gif', false],
-  '.ico': ['image/x-icon', false],
-};
-
-// The Workers Free plan caps a Worker at 3 MB compressed; stay far below it.
-const MAX_TOTAL_BYTES = 2_000_000;
 
 async function listFiles(dir) {
   const found = [];
@@ -70,7 +47,7 @@ let totalBytes = 0;
 
 for (const file of (await listFiles(publicDir)).sort()) {
   const urlPath = '/' + path.relative(publicDir, file).split(path.sep).join('/');
-  const type = TYPES[path.extname(file).toLowerCase()];
+  const type = STATIC_FILE_TYPES[path.extname(file).toLowerCase()];
   if (!type) {
     skipped.push(urlPath);
     continue;
@@ -83,8 +60,8 @@ for (const file of (await listFiles(publicDir)).sort()) {
   entries.push([urlPath, { type: contentType, etag, ...body }]);
 }
 
-if (totalBytes > MAX_TOTAL_BYTES) {
-  console.error(`public/ is ${totalBytes} bytes; the limit for packing into the Worker is ${MAX_TOTAL_BYTES}.`);
+if (totalBytes > MAX_PACKED_BYTES) {
+  console.error(`public/ is ${totalBytes} bytes; the limit for packing into the Worker is ${MAX_PACKED_BYTES}.`);
   process.exit(1);
 }
 

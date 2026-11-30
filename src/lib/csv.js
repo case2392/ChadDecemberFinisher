@@ -1,6 +1,6 @@
 // CSV output that opens cleanly in Excel.
 
-const BYTE_ORDER_MARK = '﻿';
+const BYTE_ORDER_MARK = '\uFEFF';
 const NEEDS_QUOTES = /[",\r\n]|^\s|\s$/;
 // A text cell starting with one of these is treated as a formula by spreadsheet apps.
 const FORMULA_START = /^[=+\-@\t\r]/;

@@ -447,6 +447,8 @@ export function createTodayView({ saver, openDate }) {
     if (key !== structureKey) {
       renderCheckin(state);
       fitDateTitle();
+      // With many days open the switcher scrolls sideways; the chosen day is never left out of sight.
+      root.querySelector('.seg .is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     structureKey = key;
     syncTicks(state);

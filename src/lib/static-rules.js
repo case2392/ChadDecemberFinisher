@@ -1,6 +1,33 @@
-// Pure helpers for serving the packed static files: reading a `_headers` file, deciding
-// which of its rules apply to a path, and turning a request path into a file.
-// Nothing here touches Worker or Node APIs, so node:test can import it directly.
+// Pure helpers for packing and serving the static files: which file types are packed,
+// reading a `_headers` file, deciding which of its rules apply to a path, and turning a
+// request path into a file. Nothing here touches Worker or Node APIs, so the pack script
+// and node:test can both import it directly.
+
+/**
+ * Extension → [content type, is text]. A file under public/ whose type is not listed
+ * here is left out of the Worker by scripts/build-static.mjs.
+ */
+export const STATIC_FILE_TYPES = {
+  '.html': ['text/html; charset=utf-8', true],
+  '.css': ['text/css; charset=utf-8', true],
+  '.js': ['text/javascript; charset=utf-8', true],
+  '.mjs': ['text/javascript; charset=utf-8', true],
+  '.json': ['application/json; charset=utf-8', true],
+  '.webmanifest': ['application/manifest+json; charset=utf-8', true],
+  '.svg': ['image/svg+xml; charset=utf-8', true],
+  '.txt': ['text/plain; charset=utf-8', true],
+  '.xml': ['application/xml; charset=utf-8', true],
+  '.woff2': ['font/woff2', false],
+  '.png': ['image/png', false],
+  '.jpg': ['image/jpeg', false],
+  '.jpeg': ['image/jpeg', false],
+  '.webp': ['image/webp', false],
+  '.gif': ['image/gif', false],
+  '.ico': ['image/x-icon', false],
+};
+
+/** The Workers Free plan caps a Worker at 3 MB compressed; public/ has to stay far below it. */
+export const MAX_PACKED_BYTES = 2_000_000;
 
 /**
  * Parses a `_headers` file in the format Cloudflare uses for static sites:

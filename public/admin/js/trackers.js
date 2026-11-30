@@ -7,7 +7,7 @@ import { fill, h, icon } from './dom.js';
 import { formatBytes, formatInstant, formatNumber, plural } from './format.js';
 import { openEditParticipant } from './participant-dialogs.js';
 import { findUser, setOverview } from './store.js';
-import { button, linkButton, toast } from './ui.js';
+import { button, downloadLink, toast } from './ui.js';
 
 let nodes;
 
@@ -29,6 +29,12 @@ function creditCell(owner) {
   if (owner.bonus_points === 0) return h('span', { class: 'chip chip-warn' }, 'Not credited yet');
   return h('span', { class: 'credited', title: owner.bonus_note || null },
     h('b', { class: 'num' }, formatNumber(owner.bonus_points)), ' pts credited');
+}
+
+function uploadDownloadLink(upload) {
+  return downloadLink('Download', `/api/admin/uploads/${upload.id}`, {
+    class: 'btn-quiet', id: `upload-${upload.id}-download`, 'aria-label': `Download ${upload.filename}`,
+  });
 }
 
 async function confirmDelete(upload, owner) {
@@ -57,16 +63,15 @@ function row(upload, timeZone) {
     h('td', { class: 'c-size num', dataset: { label: 'Size' } }, formatBytes(upload.size)),
     h('td', { class: 'c-when', dataset: { label: 'Uploaded' } }, formatInstant(upload.created_at, timeZone)),
     h('td', { class: 'c-credit', dataset: { label: 'Tracker points' } }, creditCell(owner)),
+    // The ids let keyboard focus find the same control again after the table is redrawn.
     h('td', { class: 'c-actions' }, h('div', { class: 'row-actions' },
-      linkButton('Download', `/api/admin/uploads/${upload.id}`, {
-        iconName: 'download', class: 'btn-quiet', download: '', 'aria-label': `Download ${upload.filename}`,
-      }),
+      uploadDownloadLink(upload),
       owner && button('Credit points', {
-        class: 'btn-quiet', 'aria-label': `Credit tracker points to ${owner.name}`,
+        class: 'btn-quiet', id: `upload-${upload.id}-credit`, 'aria-label': `Credit tracker points to ${owner.name}`,
         onClick: () => openEditParticipant(owner.id, { focusTrackerPoints: true }),
       }),
       button('Delete', {
-        class: 'btn-quiet btn-quiet-danger', 'aria-label': `Delete ${upload.filename}`,
+        class: 'btn-quiet btn-quiet-danger', id: `upload-${upload.id}-delete`, 'aria-label': `Delete ${upload.filename}`,
         onClick: () => confirmDelete(upload, owner),
       }))));
 }

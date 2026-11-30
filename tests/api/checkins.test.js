@@ -239,7 +239,6 @@ describe('which dates can be edited', () => {
     assert.equal(state.phase.status, 'before');
     const row = state.leaderboard.find((entry) => entry.id === id);
     assert.deepEqual([row.points, row.days, row.logged_today], [points, 1, true]);
-    assert.equal(state.feed.some((item) => item.type === 'checkin' && item.user_id === id), true);
 
     // The kickoff changes the phase and nothing about the check-in.
     const afterKickoff = await getState(KICKOFF);

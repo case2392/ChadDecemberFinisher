@@ -294,8 +294,6 @@ export function createMeView({ navigate, signOut }) {
           pinAlert.show('Your PIN has been changed. Other devices have been signed out.', 'ok');
           toast('PIN changed.');
         } catch (error) {
-          // A wrong current PIN comes back without a field name; it belongs next to that field.
-          if (error.code === 'invalid_credentials') error.field = 'current_pin';
           showServerError(error, { current_pin: currentPin, new_pin: newPin }, pinAlert);
         }
       });

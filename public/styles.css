@@ -306,6 +306,20 @@ main:focus { outline: 0; }
 .cta-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 /* ---------- Why we do this ---------- */
+/* The team's logo. One single-colour SVG, used as a mask so each place tints it. */
+.logo-mark {
+  display: block; flex: none; aspect-ratio: 1098 / 1106;
+  background: currentColor;
+  -webkit-mask: url("/brand/invictus.svg") center / contain no-repeat;
+  mask: url("/brand/invictus.svg") center / contain no-repeat;
+}
+.logo-band {
+  display: grid; place-items: center;
+  margin: 32px calc(var(--gutter) * -1) 0; padding: 30px var(--gutter);
+  background: var(--text); color: var(--ink-950);
+}
+.logo-band .logo-mark { height: 96px; }
+
 .why { margin-top: 36px; }
 .why p { margin-top: 16px; font-size: 16px; line-height: 1.58; white-space: pre-line; text-wrap: pretty; }
 .why .why-lead::first-letter {
@@ -474,7 +488,18 @@ button.day:focus-visible { outline-offset: 5px; }
 .today-bar .seg button { padding: 0 20px; font-size: 16px; }
 .today-bar .caps { padding: 4px 0; line-height: 1.25; }
 .today-bar.has-many { flex-wrap: wrap; row-gap: 6px; }
-.today-bar.has-many .seg { flex: 1 1 100%; display: grid; grid-auto-columns: minmax(max-content, 1fr); }
+/* With many days open the row scrolls sideways. A shadow shows at whichever edge has more
+   days beyond it: the two "local" layers travel with the content and cover the shadow
+   once that end has been reached. */
+.today-bar.has-many .seg {
+  flex: 1 1 100%; display: grid; grid-auto-columns: minmax(max-content, 1fr);
+  background:
+    linear-gradient(to right, var(--ink-700) 40%, transparent) left / 44px 100% no-repeat local,
+    linear-gradient(to left, var(--ink-700) 40%, transparent) right / 44px 100% no-repeat local,
+    linear-gradient(to right, var(--scrim), transparent) left / 16px 100% no-repeat scroll,
+    linear-gradient(to left, var(--scrim), transparent) right / 16px 100% no-repeat scroll,
+    var(--ink-700);
+}
 .today-bar.has-many .seg button { padding: 0 12px; }
 .save-slot { flex: none; margin-left: auto; }
 .saved {
@@ -721,6 +746,20 @@ button.rank:focus-visible { outline-offset: -3px; }
 .feed-pts.is-join { font: 700 12px/1 var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ember); }
 .feed .linkbtn { margin-top: 2px; }
 
+/* The logo strip that closes the home view. The track holds the row twice and slides
+   left by one copy, so the loop has no seam; the edges fade into the paper. */
+.logo-marquee { margin: 44px calc(var(--gutter) * -1) 0; padding: 22px 0 4px; border-top: var(--hairline); color: var(--text); }
+.marquee-window {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+}
+.marquee-track { display: flex; width: max-content; animation: marquee-drift 70s linear infinite; }
+.marquee-row { display: flex; flex: none; }
+.marquee-row .logo-mark { height: 48px; margin-right: 56px; }
+.logo-marquee:hover .marquee-track, .logo-marquee:focus-within .marquee-track { animation-play-state: paused; }
+@keyframes marquee-drift { to { transform: translateX(-50%); } }
+
 /* ---------- profile sheet ---------- */
 .sheet {
   position: fixed; inset: auto 0 0 0; z-index: 20;
@@ -762,8 +801,17 @@ button.rank:focus-visible { outline-offset: -3px; }
 .rules-list .t-weekly { --tier: var(--frost); --tier-on: var(--ink-800); }
 .rules-list .t-monthly { --tier: var(--gold); --tier-on: var(--text); }
 .rules-list b { font-weight: 700; }
-.rules-list li.max { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 0 0; border-bottom: 0; }
-.rules-list li.max b { font: 800 27px/1 var(--font-display); text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+.rules-list li.max { display: block; padding: 8px 0 0; border-bottom: 0; }
+.rules-list .max-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rules-list .max-total { font: 800 27px/1 var(--font-display); text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+/* The working: one part per tier, each kept whole. Parts that share a line are separated
+   by a dot; the dot in front of the first part of every line falls outside the clipped
+   box, so a part that wraps onto its own line starts clean. */
+.rules-list .max-working { display: block; overflow: hidden; margin-top: 8px; font-size: 14px; line-height: 1.6; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rules-list .max-parts { display: flex; flex-wrap: wrap; margin-left: -18px; }
+.rules-list .max-part { position: relative; padding-left: 18px; white-space: nowrap; }
+.rules-list .max-part::before { content: "·"; position: absolute; left: 6px; color: var(--text-3); }
+.rules-list .max-part b { color: var(--text); }
 
 .track {
   margin-top: 22px; padding: 15px 16px 14px;
@@ -812,6 +860,9 @@ button.rank:focus-visible { outline-offset: -3px; }
   .spinner { animation-duration: 1.4s !important; animation-iteration-count: infinite !important; }
   .celebrate { animation: celebrate-still 2.2s linear forwards !important; }
   .celebrate i { display: none; }
+  /* The logo strip stands still: one row, centred. */
+  .marquee-track { width: auto; justify-content: center; animation: none !important; }
+  .marquee-row + .marquee-row { display: none; }
 }
 @keyframes celebrate-still { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
 
@@ -865,6 +916,10 @@ button.rank:focus-visible { outline-offset: -3px; }
   .view-board.is-member .col-hero { position: sticky; top: 76px; }
   .col-board .board { padding-top: 28px; }
   .col-board .board .sec-head { border-top: 0; padding-top: 0; }
+  /* The logo band is a block of the hero column; the strip runs under both columns. */
+  .logo-band { margin-left: 0; margin-right: 0; border-radius: var(--r-lg); }
+  .logo-band .logo-mark { height: 128px; }
+  .logo-marquee { grid-column: 1 / -1; margin-left: 0; margin-right: 0; }
 
   /* Today: the date, ring and save state stay in view beside the list. */
   .view-today.is-checkin { max-width: 1072px; display: grid; grid-template-columns: 390px minmax(0, 520px); justify-content: space-between; align-items: start; padding-top: 12px; }

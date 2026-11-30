@@ -33,6 +33,11 @@ function streamed(bytes, pieceSize = 64 * 1024) {
 }
 
 describe('uploading a tracker', () => {
+  test('the limits are published with the public state, so the app can explain a refusal before sending', async () => {
+    const { upload_limits: limits } = expectOk(await new Client().get('/api/state'));
+    assert.deepEqual(limits, { max_bytes: MAX_UPLOAD_BYTES, max_files: MAX_UPLOADS_PER_USER, extensions: ALLOWED_EXTENSIONS });
+  });
+
   test('stores the file and lists it on /api/me, newest first', async () => {
     const { client } = await joinParticipant({ label: 'Uploader', now: NOW });
     const first = expectOk(await client.upload('Sam - December Finisher 2026.pdf', randomBytes(1200)));

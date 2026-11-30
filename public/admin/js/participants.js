@@ -110,23 +110,35 @@ function pointsCell(user) {
   ];
 }
 
+/**
+ * Every control of a row has a stable id. The table is rebuilt whenever fresh data
+ * arrives, and the id is how keyboard focus finds the same control again afterwards.
+ */
+const actionId = (user, action) => `participant-${user.id}-${action}`;
+
 /** Only locked-out people get anything in this column: a lock that is also the way to open it. */
 function lockedCell(user) {
   if (!user.locked) return null;
   return h('button', {
-    type: 'button', class: 'unlock', 'aria-label': `Unlock ${user.name}`,
+    type: 'button', class: 'unlock', id: actionId(user, 'unlock'), 'aria-label': `Unlock ${user.name}`,
     title: 'Locked out after too many wrong PINs. Press to let them sign in again.',
-    onClick: (event) => unlockParticipant(user.id, event.currentTarget),
+    onClick: async (event) => {
+      // The lock disappears with the unlock; the keyboard moves on to the row's first action.
+      if (await unlockParticipant(user.id, event.currentTarget)) document.getElementById(actionId(user, 'checkins'))?.focus();
+    },
   }, icon('lock'), 'Unlock');
 }
 
 function rowActions(user) {
   const named = (label) => `${label} for ${user.name}`;
+  const action = (name, label, props) => button(label, { class: 'btn-quiet', id: actionId(user, name), ...props });
   return h('div', { class: 'row-actions' },
-    button('Check-ins', { class: 'btn-quiet', 'aria-label': named('Edit check-ins'), onClick: () => openCheckinEditor(user.id) }),
-    button('Edit', { class: 'btn-quiet', 'aria-label': named('Edit details and tracker points'), onClick: () => openEditParticipant(user.id) }),
-    button('Reset PIN', { class: 'btn-quiet', 'aria-label': named('Reset the PIN'), onClick: () => openResetPin(user.id) }),
-    button('Remove', { class: 'btn-quiet btn-quiet-danger', 'aria-label': `Remove ${user.name}`, onClick: () => confirmRemoveParticipant(user.id) }));
+    action('checkins', 'Check-ins', { 'aria-label': named('Edit check-ins'), onClick: () => openCheckinEditor(user.id) }),
+    action('edit', 'Edit', { 'aria-label': named('Edit details and tracker points'), onClick: () => openEditParticipant(user.id) }),
+    action('pin', 'Reset PIN', { 'aria-label': named('Reset the PIN'), onClick: () => openResetPin(user.id) }),
+    action('remove', 'Remove', {
+      class: 'btn-quiet btn-quiet-danger', 'aria-label': `Remove ${user.name}`, onClick: () => confirmRemoveParticipant(user.id),
+    }));
 }
 
 function row(user, { phase, settings }) {

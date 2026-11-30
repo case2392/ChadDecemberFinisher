@@ -4,35 +4,36 @@
 
 import { el, fill, icon } from '../dom.js';
 import {
-  challengeDayLabel, dateOfInstant, formatBytes, kickoffParts, longDate, openingParts, plural, shortDate, weekRanges,
+  challengeDayLabel, dateOfInstant, formatBytes, formatNumber, kickoffParts, longDate, openingParts, plural, shortDate,
+  weekRanges,
 } from '../format.js';
 import { deleteUpload, store, uploadTracker } from '../store.js';
-import { TIER_KEYS, badgeText, groupByTier, monthScope, monthlyTierNames, pointsEach } from '../tiers.js';
+import {
+  TIER_KEYS, badgeText, groupByTier, hasMixedPoints, monthScope, monthlyTierNames, pointsEach,
+} from '../tiers.js';
 import { toast } from '../toast.js';
 import { whySection } from '../why.js';
 
-// The server's rules for uploaded trackers (src/lib/uploads.js), repeated here so a
-// file that cannot be accepted is explained before anything is sent.
-const UPLOAD_EXTENSIONS = ['pdf', 'xlsx', 'xls', 'csv', 'numbers', 'jpg', 'jpeg', 'png', 'heic', 'webp'];
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-
 const extensionOf = (fileName) => (fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '');
 
-function allowedTypesSentence() {
-  const names = UPLOAD_EXTENSIONS.map((extension) => extension.toUpperCase());
+function allowedTypesSentence(extensions) {
+  const names = extensions.map((extension) => extension.toUpperCase());
   return `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
 }
 
-/** Why this file cannot be uploaded, in words, or null when it can be sent. */
-function reasonToRefuse(file) {
+/**
+ * Why this file cannot be uploaded, in words, or null when it can be sent. `limits` is
+ * the server's own `upload_limits`, so a refusal is explained before anything is sent.
+ */
+function reasonToRefuse(file, limits) {
   const extension = extensionOf(file.name);
-  if (!UPLOAD_EXTENSIONS.includes(extension)) {
+  if (!limits.extensions.includes(extension)) {
     const kind = extension ? `a .${extension} file` : 'a file without a type';
-    return `“${file.name}” is ${kind}, which can't be uploaded. Use a ${allowedTypesSentence()} file.`;
+    return `“${file.name}” is ${kind}, which can't be uploaded. Use a ${allowedTypesSentence(limits.extensions)} file.`;
   }
   if (file.size === 0) return `“${file.name}” is empty. Check the file and try again.`;
-  if (file.size > MAX_UPLOAD_BYTES) {
-    const limit = formatBytes(MAX_UPLOAD_BYTES);
+  if (file.size > limits.max_bytes) {
+    const limit = formatBytes(limits.max_bytes);
     return `“${file.name}” is ${formatBytes(file.size)}. The limit is ${limit}: export it smaller, or upload a photo of it instead.`;
   }
   return null;
@@ -72,8 +73,43 @@ function whenItRuns(state) {
   return `${span} Check-ins open ${opening.longDay} at ${opening.time} ${opening.zone}; kickoff is at ${kickoff.time}.`;
 }
 
+const pointsShort = (points) => `${formatNumber(points)} ${points === 1 ? 'pt' : 'pts'}`;
+
+/**
+ * How one tier's share of the maximum is reached, as `{ sum, total }`:
+ * "Daily 11 × 1 pt × 31 days" and 341. A tier whose activities are worth different
+ * amounts is given as its points per day (or week) instead of count × points.
+ */
+function tierWorking(tier, activities, state) {
+  const { scoring, phase, settings } = state;
+  const count = activities.length;
+  const perRound = activities.reduce((sum, activity) => sum + activity.points, 0);
+  const each = hasMixedPoints(activities) ? null : `${formatNumber(count)} × ${pointsShort(activities[0].points)}`;
+  if (tier === 'daily') {
+    return { sum: `Daily ${each ?? `${pointsShort(perRound)} a day`} × ${plural(phase.total_days, 'day')}`, total: scoring.max_daily };
+  }
+  if (tier === 'weekly') {
+    return { sum: `Weekly ${each ?? `${pointsShort(perRound)} a week`} × ${plural(phase.weeks.length, 'week')}`, total: scoring.max_weekly };
+  }
+  const name = monthlyTierNames(settings).short;
+  return { sum: `${name} ${each ?? plural(count, 'activity', 'activities')}`, total: scoring.max_monthly };
+}
+
+/** The maximum score with its working beneath it: one part per tier, adding up to the total. */
+function maximumScore(state, groups) {
+  const parts = TIER_KEYS.filter((tier) => groups[tier].length > 0).map((tier) => {
+    const { sum, total } = tierWorking(tier, groups[tier], state);
+    return el('span', { class: 'max-part', dataset: { tier } }, `${sum} = `, el('b', {}, formatNumber(total)));
+  });
+  return el('li', { class: 'max' },
+    el('span', { class: 'max-line' },
+      el('span', {}, 'Maximum possible score:'),
+      el('b', { class: 'max-total' }, plural(state.scoring.max_points, 'point'))),
+    parts.length > 0 && el('span', { class: 'max-working' }, el('span', { class: 'max-parts' }, parts)));
+}
+
 function howItWorks(state) {
-  const { settings, phase, scoring } = state;
+  const { settings, phase } = state;
   const groups = groupByTier(state.activities);
   return el('section', { class: 'rules-sec' },
     el('h2', { class: 'sec-head' }, 'How it works'),
@@ -83,7 +119,7 @@ function howItWorks(state) {
       el('li', {}, 'Adapt any activity to your ability'),
       el('li', {}, `Check in each day (${phase.timezone_label}); ${graceSentence(settings.grace_days)}`),
       TIER_KEYS.filter((tier) => groups[tier].length > 0).map((tier) => tierLine(tier, groups[tier], state)),
-      el('li', { class: 'max' }, el('span', {}, 'Maximum possible score:'), el('b', {}, plural(scoring.max_points, 'point')))));
+      maximumScore(state, groups)));
 }
 
 function howToTakePart() {
@@ -101,7 +137,8 @@ export function createRulesView() {
   const uploadSlot = el('div', {});
   const feedback = el('div', { class: 'upload-state', 'aria-live': 'polite' });
   const filesSlot = el('div', {});
-  const picker = el('input', { type: 'file', hidden: true, tabindex: '-1', accept: UPLOAD_EXTENSIONS.map((extension) => `.${extension}`).join(',') });
+  const picker = el('input', { type: 'file', hidden: true, tabindex: '-1' });
+  const typesLine = el('p', { class: 'drop-types' });
   const drop = el('button', { class: 'drop', type: 'button' }, icon('upload'), el('span', {}, 'Upload your finished tracker'));
 
   const track = el('section', { class: 'track', 'aria-labelledby': 'track-title' },
@@ -155,7 +192,7 @@ export function createRulesView() {
 
   async function send(file) {
     if (uploading) return;
-    const refusal = reasonToRefuse(file);
+    const refusal = reasonToRefuse(file, store.state.upload_limits);
     if (refusal) {
       showFeedback('error', refusal);
       return;
@@ -235,13 +272,15 @@ export function createRulesView() {
 
   // ---------------------------------------------------------------- the rest of the page
 
-  function renderUploadArea(me) {
+  function renderUploadArea(me, { upload_limits: limits }) {
+    picker.accept = limits.extensions.map((extension) => `.${extension}`).join(',');
+    typesLine.textContent = `PDF, Excel, CSV, Numbers or a photo, up to ${formatBytes(limits.max_bytes)}.`;
     const signedIn = me !== null;
     if (signedIn === wasSignedIn) return;
     wasSignedIn = signedIn;
     fill(feedback);
     if (signedIn) {
-      fill(uploadSlot, picker, drop, el('p', { class: 'drop-types' }, `PDF, Excel, CSV, Numbers or a photo, up to ${formatBytes(MAX_UPLOAD_BYTES)}.`));
+      fill(uploadSlot, picker, drop, typesLine);
     } else {
       fill(uploadSlot, el('div', { class: 'track-signin' },
         el('a', { class: 'btn btn-ghost', href: '#today' }, 'Join or sign in to upload')));
@@ -263,7 +302,7 @@ export function createRulesView() {
     }
     fill(howSlot, howItWorks(state));
     renderFileName(me, state);
-    renderUploadArea(me);
+    renderUploadArea(me, state);
     renderFiles(me, state);
   }
 

@@ -7,7 +7,7 @@ import { fill, h, icon } from './dom.js';
 import { characterCount, formatBytes, formatInstantDay, formatNumber, plural } from './format.js';
 import { findUser, getOverview, setOverview, uploadsOf } from './store.js';
 import {
-  busyWhile, copyButton, field, formError, linkButton, notice, showFieldErrors, showFormError, toast,
+  busyWhile, copyButton, downloadLink, field, formError, notice, showFieldErrors, showFormError, toast,
 } from './ui.js';
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -57,8 +57,8 @@ function uploadedFiles(user, timeZone) {
     h('span', { class: 'file-text' },
       h('b', { title: file.filename }, file.filename),
       h('span', null, `${formatBytes(file.size)} · uploaded ${formatInstantDay(file.created_at, timeZone)}`)),
-    linkButton('Download', `/api/admin/uploads/${file.id}`, {
-      iconName: 'download', class: 'btn-ghost btn-small', download: '', 'aria-label': `Download ${file.filename}`,
+    downloadLink('Download', `/api/admin/uploads/${file.id}`, {
+      class: 'btn-ghost btn-small', 'aria-label': `Download ${file.filename}`,
     }))));
 }
 
@@ -179,8 +179,8 @@ function randomPin() {
   }
 }
 
-/** Shows a freshly set PIN once, with a ready-made message to pass on. */
-function showNewPin(user, pin) {
+/** Shows a freshly set PIN once, with a ready-made message to pass on. `opener` gets the keyboard back afterwards. */
+function showNewPin(user, pin, opener) {
   const { settings } = getOverview();
   const challenge = `${settings.title} ${settings.subtitle}`.trim();
   const text = `Hi ${user.name}, your new PIN for ${challenge} is ${pin}. Sign in at ${location.origin}/ with your email and this PIN.`;
@@ -193,6 +193,7 @@ function showNewPin(user, pin) {
   const dialog = openDialog({
     eyebrow: 'New PIN for',
     title: user.name,
+    opener,
     body: [
       notice('ok', h('p', null, 'Done. The old PIN no longer works and they have been signed out on every device.')),
       h('div', { class: 'pin-show' }, pinField, copyButton('Copy PIN', pin, pinField)),
@@ -209,6 +210,7 @@ function showNewPin(user, pin) {
 /** Give a participant a new PIN: a random one, or one the organizer types. */
 export function openResetPin(userId) {
   const user = findUser(userId);
+  const opener = document.activeElement;
   const typed = h('input', {
     id: 'pin-typed', class: 'input pin-input', type: 'text', inputmode: 'numeric', autocomplete: 'off',
     placeholder: '4 to 8 digits', 'aria-label': 'The PIN to set',
@@ -248,7 +250,7 @@ export function openResetPin(userId) {
       try {
         setOverview(await busyWhile(submit, () => api.patch(userPath(user.id), { new_pin: pin })));
         dialog.close();
-        showNewPin(user, pin);
+        showNewPin(user, pin, opener);
       } catch (failure) {
         showFormError(error, failure.message);
       }
@@ -260,13 +262,16 @@ export function openResetPin(userId) {
   });
 }
 
+/** Lets a locked-out participant sign in again. Resolves to whether it worked. */
 export async function unlockParticipant(userId, trigger) {
   const user = findUser(userId);
   try {
     setOverview(await busyWhile(trigger, () => api.patch(userPath(userId), { unlock: true })));
     toast(`${user.name} can sign in again.`);
+    return true;
   } catch (failure) {
     toast(failure.message, 'error');
+    return false;
   }
 }
 

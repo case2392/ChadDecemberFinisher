@@ -44,13 +44,13 @@ export function monthScope(settings) {
 }
 
 /**
- * What the once-per-challenge tier is called: "This month" as a heading and
- * "once-this-month" in a sentence, unless the challenge spans more than one month.
+ * What the once-per-challenge tier is called: "This month" as a heading, "once-this-month"
+ * in a sentence and "Monthly" as a label, unless the challenge spans more than one month.
  */
 export function monthlyTierNames(settings) {
   return isSingleMonth(settings)
-    ? { heading: 'This month', adjective: 'once-this-month' }
-    : { heading: 'One time', adjective: 'one-time' };
+    ? { heading: 'This month', adjective: 'once-this-month', short: 'Monthly' }
+    : { heading: 'One time', adjective: 'one-time', short: 'One-time' };
 }
 
 /** Zero-based challenge week of a date: seven-day blocks counted from the start date. */

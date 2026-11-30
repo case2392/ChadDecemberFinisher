@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { confirmAction, openDialog } from './dialog.js';
 import { fill, h, icon } from './dom.js';
 import {
-  dayOfMonth, diffDays, formatDay, formatKickoff, formatMonthName, formatNumber, listDates, weekdayOf,
+  dayOfMonth, diffDays, formatCheckinOpening, formatDay, formatMonthName, formatNumber, listDates, weekdayOf,
 } from './format.js';
 import { findUser, getOverview, loadOverview } from './store.js';
 import { TIERS, busyWhile, button, formError, notice, pointsLabel, showFormError, tierBadge, tierBadgeText } from './ui.js';
@@ -71,10 +71,10 @@ class CheckinEditor {
   }
 
   async load() {
-    if (this.phase.status === 'before') {
+    if (!this.phase.checkins_open) {
       fill(this.dialog.body, notice('info',
         h('p', null, h('b', null, 'Nothing can be logged yet.')),
-        h('p', null, `Check-ins open ${formatKickoff(this.phase, this.settings)}. Until then this goes for you as well as for participants.`)));
+        h('p', null, `Check-ins open ${formatCheckinOpening(this.phase, this.settings)}. Until then this goes for you as well as for participants.`)));
       return;
     }
     try {

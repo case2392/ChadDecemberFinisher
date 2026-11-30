@@ -3,7 +3,7 @@
 
 import { api, setSessionEndedHandler } from './js/api.js';
 import { closeAllDialogs } from './js/dialog.js';
-import { fill } from './js/dom.js';
+import { fill, icon } from './js/dom.js';
 import { hideGate, initGate, showGate } from './js/gate.js';
 import { clearOverview, getOverview, loadOverview, subscribe } from './js/store.js';
 import { busyWhile, toast } from './js/ui.js';
@@ -75,10 +75,20 @@ function showBootError(message) {
   byId('boot-retry').hidden = false;
 }
 
+/**
+ * Start-up. The public state says whether this browser holds an organizer session
+ * cookie at all; without one the gate is shown straight away, rather than asking for
+ * the overview only to be told 401.
+ */
 async function boot() {
   byId('boot-status').textContent = 'Loading…';
   byId('boot-retry').hidden = true;
   try {
+    const { session_hint: sessionHint, settings: publicSettings } = await api.get('/api/state');
+    if (!sessionHint.organizer) {
+      showGate(null, publicSettings);
+      return;
+    }
     await loadOverview();
     enterApp();
   } catch (error) {
@@ -154,6 +164,7 @@ window.addEventListener('beforeunload', (event) => {
   if (signedIn && settings.hasUnsavedChanges()) event.preventDefault();
 });
 byId('sign-out').addEventListener('click', signOut);
+byId('refresh').prepend(icon('refresh'));
 byId('refresh').addEventListener('click', (event) => busyWhile(event.currentTarget, refreshNow));
 byId('boot-retry').addEventListener('click', boot);
 

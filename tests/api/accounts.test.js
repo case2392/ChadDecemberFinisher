@@ -184,6 +184,7 @@ describe('signing in and out', () => {
     expectError(wrongPin, 401, 'invalid_credentials');
     expectError(unknownEmail, 401, 'invalid_credentials');
     assert.deepEqual(wrongPin.body, unknownEmail.body);
+    assert.equal('field' in wrongPin.body.error, false, 'naming a field would say which half was wrong');
     assert.deepEqual(wrongPin.headers.getSetCookie(), []);
   });
 
@@ -217,7 +218,39 @@ describe('signing in and out', () => {
     const forged = new Client();
     forged.cookies.set('df_session', 'A'.repeat(43));
     expectError(await forged.get('/api/me'), 401, 'unauthenticated');
+    forged.cookies.set('df_session', 'A'.repeat(43));
     expectError(await forged.patch('/api/me', { goal: 'x' }), 401, 'unauthenticated');
+  });
+
+  test('a cookie whose session has ended is cleared by the 401; without a cookie nothing is set', async () => {
+    const anonymous = await new Client().get('/api/me');
+    assert.deepEqual(anonymous.headers.getSetCookie(), []);
+
+    const { client } = await joinParticipant({ label: 'Stale' });
+    const leftBehind = new Client();
+    leftBehind.cookies = new Map(client.cookies);
+    expectOk(await client.post('/api/logout'));
+    const refused = await leftBehind.get('/api/me');
+    expectError(refused, 401, 'unauthenticated');
+    assert.deepEqual(refused.headers.getSetCookie(), ['df_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0']);
+    assert.equal(leftBehind.cookies.size, 0);
+  });
+
+  test('the public state says whether a session cookie came with the request, so a new visitor need not be asked', async () => {
+    const hint = async (client) => expectOk(await client.get('/api/state')).session_hint;
+    assert.deepEqual(await hint(new Client()), { participant: false, organizer: false });
+
+    const { client } = await joinParticipant({ label: 'Hinted' });
+    assert.deepEqual(await hint(client), { participant: true, organizer: false });
+    assert.deepEqual(await hint(challenge.admin), { participant: false, organizer: true });
+
+    // It is a hint and nothing more: the cookie is not checked, and nothing else in the answer changes.
+    const forged = new Client();
+    forged.cookies.set('df_session', 'A'.repeat(43));
+    const { session_hint: forgedHint, ...forgedState } = expectOk(await forged.get('/api/state'));
+    const { session_hint: plainHint, ...plainState } = expectOk(await new Client().get('/api/state'));
+    assert.deepEqual([forgedHint.participant, plainHint.participant], [true, false]);
+    assert.deepEqual(forgedState, plainState);
   });
 
   test('a session lasts 90 days', async () => {
@@ -321,7 +354,8 @@ describe('editing your own account', () => {
     expectOk(await otherDevice.post('/api/login', { email: person.email, pin: '0421' }));
 
     assert.equal(expectError(await person.client.patch('/api/me', { new_pin: '1357' }), 400, 'bad_request').field, 'current_pin');
-    expectError(await person.client.patch('/api/me', { current_pin: '9999', new_pin: '1357' }), 401, 'invalid_credentials');
+    const wrongCurrent = expectError(await person.client.patch('/api/me', { current_pin: '9999', new_pin: '1357' }), 401, 'invalid_credentials');
+    assert.equal(wrongCurrent.field, 'current_pin', 'the form can put the message beside the right box');
     assert.equal(expectError(await person.client.patch('/api/me', { current_pin: '0421', new_pin: '12' }), 400, 'bad_request').field, 'new_pin');
 
     expectOk(await person.client.patch('/api/me', { current_pin: '0421', new_pin: '1357' }));

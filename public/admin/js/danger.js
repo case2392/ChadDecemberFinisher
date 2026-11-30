@@ -5,7 +5,7 @@ import { confirmAction } from './dialog.js';
 import { fill, h } from './dom.js';
 import { plural } from './format.js';
 import { getOverview, setOverview } from './store.js';
-import { busyWhile, button, linkButton, toast } from './ui.js';
+import { busyWhile, button, downloadLink, toast } from './ui.js';
 
 const RESET_WORD = 'RESET';
 
@@ -28,9 +28,7 @@ function listOf(items) {
 }
 
 function backupLinks() {
-  const link = (type, label) => linkButton(label, `/api/admin/export?type=${type}`, {
-    iconName: 'download', class: 'btn-ghost btn-small', download: '',
-  });
+  const link = (type, label) => downloadLink(label, `/api/admin/export?type=${type}`, { class: 'btn-ghost btn-small' });
   return h('div', { class: 'backup' },
     h('p', null, 'Want a record first? Download it now:'),
     h('div', { class: 'backup-links' },

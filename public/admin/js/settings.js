@@ -31,9 +31,13 @@ const FIELDS = {
   },
   start_date: { label: 'First day', kind: 'date' },
   end_date: { label: 'Last day', kind: 'date', hint: `Both days count. A challenge can run for at most ${MAX_CHALLENGE_DAYS} days.` },
+  checkin_open_time: {
+    label: 'Check-ins open at', kind: 'time',
+    hint: 'On the first day, in the timezone below. People can log from this moment, so it is usually earlier than the kickoff.',
+  },
   kickoff_time: {
     label: 'Kickoff time', kind: 'time',
-    hint: 'On the first day, in the timezone below. Check-ins open and the elapsed timer starts at this moment.',
+    hint: 'On the first day, in the timezone below. The elapsed timer on the public page starts at this moment.',
   },
   timezone: {
     label: 'Timezone', kind: 'timezone',
@@ -62,8 +66,8 @@ const GROUPS = [
   },
   {
     title: 'When it runs',
-    lead: 'Dates, the kickoff and how far back people can log.',
-    keys: ['start_date', 'end_date', 'kickoff_time', 'timezone', 'grace_days'],
+    lead: 'Dates, when check-ins open, the kickoff and how far back people can log.',
+    keys: ['start_date', 'end_date', 'checkin_open_time', 'kickoff_time', 'timezone', 'grace_days'],
   },
   { title: 'Who can join', lead: 'Open or close sign-ups.', keys: ['registration_open', 'join_code', 'max_participants'] },
 ];
@@ -206,7 +210,7 @@ function calendarWarning(values, calendarChanges, loggedActivities) {
       calendarChanges.includes('start_date')
         && h('li', null, 'Challenge weeks are counted from the first day, so a new first day moves which days share a week.'),
       calendarChanges.includes('timezone')
-        && h('li', null, "Every day, the kickoff and what counts as today follow the new timezone's clock from now on."),
+        && h('li', null, "Every day, the check-in opening, the kickoff and what counts as today follow the new timezone's clock from now on."),
       h('li', null, "Everyone's points, days and streaks are worked out again straight away, so the leaderboard can change.")),
   ];
 }

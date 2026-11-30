@@ -51,10 +51,10 @@ describe('csvCell', () => {
 describe('toCsv', () => {
   test('starts with a byte order mark and ends every row with CRLF', () => {
     const csv = toCsv([['name', 'points'], ['Sam', 12], ['Lee, Jo', 7]]);
-    assert.equal(csv, '﻿name,points\r\nSam,12\r\n"Lee, Jo",7\r\n');
+    assert.equal(csv, '\uFEFFname,points\r\nSam,12\r\n"Lee, Jo",7\r\n');
   });
 
   test('a header-only export is still a valid file', () => {
-    assert.equal(toCsv([['name', 'total']]), '﻿name,total\r\n');
+    assert.equal(toCsv([['name', 'total']]), '\uFEFFname,total\r\n');
   });
 });
