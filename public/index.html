@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>December Finisher</title>
+<meta name="description" content="A month-long self-improvement challenge. Check in each day, earn points and follow the live leaderboard with your team.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="December Finisher">
+<meta property="og:description" content="A month-long self-improvement challenge. Check in each day, earn points and follow the live leaderboard with your team.">
+<meta name="theme-color" content="#f5f0e6">
+<meta name="apple-mobile-web-app-title" content="December Finisher">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preload" href="/fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.6l4.6 4.6L19 7.6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-today" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 12.4l2.8 2.8L16.2 9.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><path d="M3.5 20.5v-8h5.5v8M9 20.5v-17h6v17M15 20.5v-5.5h5.5v5.5M2.5 20.5h19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-me" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M4.5 20.5c.7-4 3.6-6.2 7.5-6.2s6.8 2.2 7.5 6.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-rules" viewBox="0 0 24 24"><path d="M6 3.5h9l4 4v13H6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9.5 11h6M9.5 14.5h6M9.5 18h3.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8.2 10.5V8a3.8 3.8 0 017.6 0v2.5" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12.6 1.6c.5 3.7-1.5 5.9-3.4 8C7.6 11.5 6 13.5 6 16.2c0 3.4 2.7 6 6 6s6-2.6 6-6c0-2.8-1.4-5-2.8-6.6-.2 1.4-.9 2.4-2 3 .6-3.6.3-7.6-.6-11z" fill="var(--flame, var(--gold))"/><path d="M12 21.2c-1.7 0-3-1.2-3-2.8 0-1.8 1.5-2.8 2.4-4.4.8 1.5 3.6 2.4 3.6 4.4 0 1.6-1.3 2.8-3 2.8z" fill="var(--flame-core)"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3h8l4 4v14h-12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14.5 3v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 13h9.2l.9-13M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.6l9.2 16.2H2.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.25" fill="currentColor"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.4-5.5M19.5 4v4.5H15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M4 10v4h3l8 4.5v-13L7 10zM18.5 9.5a4 4 0 010 5M9 14.5V19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<header class="masthead">
+  <a class="brand" href="#board"><span data-brand-title>December Finisher</span><span class="brand-sub" data-brand-subtitle></span></a>
+  <nav class="tabbar" aria-label="Main">
+    <a class="tab" data-tab="today" href="#today"><span class="tab-ic"><svg class="ic" aria-hidden="true"><use href="#i-today"/></svg></span><span>Today</span></a>
+    <a class="tab" data-tab="board" href="#board"><span class="tab-ic"><svg class="ic" aria-hidden="true"><use href="#i-board"/></svg></span><span>Leaderboard</span></a>
+    <a class="tab" data-tab="me" href="#me"><span class="tab-ic"><svg class="ic" aria-hidden="true"><use href="#i-me"/></svg></span><span>Me</span></a>
+    <a class="tab" data-tab="rules" href="#rules"><span class="tab-ic"><svg class="ic" aria-hidden="true"><use href="#i-rules"/></svg></span><span>Rules</span></a>
+  </nav>
+</header>
+
+<div class="notices" id="notices"></div>
+
+<main id="main" tabindex="-1">
+  <div class="boot" id="boot">
+    <p class="boot-title">December Finisher</p>
+    <p class="boot-status" role="status"><span class="spinner" aria-hidden="true"></span>Loading the challenge…</p>
+    <noscript><p class="boot-status">This page needs JavaScript. Turn it on in your browser settings and reload.</p></noscript>
+  </div>
+</main>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

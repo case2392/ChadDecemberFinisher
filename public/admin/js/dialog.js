@@ -6,7 +6,8 @@ import { busyWhile, formError, showFormError } from './ui.js';
 let nextId = 1;
 
 /**
- * Opens a modal dialog and returns `{ element, body, close }`.
+ * Opens a modal dialog and returns `{ element, body, close, requestClose }`; `requestClose`
+ * closes it the way the close button does, asking `mayClose` first.
  *
  * - `size`: "confirm" stays a centred box on a phone; "form" and "wide" fill the phone screen.
  * - `onSubmit`: when given, the dialog is a form and footer buttons of type "submit" trigger it.
@@ -47,7 +48,7 @@ export function openDialog({ title, eyebrow, size = 'form', body, footer, onSubm
 
   document.body.append(element);
   element.showModal();
-  return { element, body: bodyNode, close: () => element.close() };
+  return { element, body: bodyNode, close: () => element.close(), requestClose };
 }
 
 /** Closes whatever is open, for when the session ends underneath a dialog. */

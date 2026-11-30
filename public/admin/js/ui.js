@@ -114,14 +114,25 @@ export function pointsLabel(points) {
   return points === 1 ? '1 pt' : `${points} pts`;
 }
 
-/** Copies `text`, falling back to selecting `fallbackField` so it can be copied by hand. */
-export async function copyText(text, fallbackField) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    fallbackField?.focus();
-    fallbackField?.select();
-    return false;
-  }
+const COPIED_MS = 2000;
+
+/**
+ * A button that copies `getText()` to the clipboard and says so on itself for a moment.
+ * Where the browser refuses, `fallbackField` (if any) is selected so it can be copied by hand.
+ */
+export function copyButton(label, getText, fallbackField) {
+  const text = h('span', null, label);
+  const node = h('button', { type: 'button', class: 'btn btn-ghost btn-small' }, icon('copy'), text);
+  node.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(getText());
+      text.textContent = 'Copied';
+    } catch {
+      fallbackField?.focus();
+      fallbackField?.select();
+      text.textContent = fallbackField ? 'Selected: copy it by hand' : "Couldn't copy";
+    }
+    setTimeout(() => { text.textContent = label; }, COPIED_MS);
+  });
+  return node;
 }
