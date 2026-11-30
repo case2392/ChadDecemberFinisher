@@ -37,10 +37,10 @@ export function userWithRankQuery(db, userId) {
   return db.prepare(`SELECT ${USER_COLUMNS}, ${RANK_COLUMN} FROM users u WHERE u.id = ?`).bind(userId);
 }
 
-/** The signed-in participant behind a session token, with rank and PIN material for re-verification. */
+/** The signed-in participant behind a session token, with their rank. */
 export function sessionUserQuery(db, tokenHash) {
   return db.prepare(
-    `SELECT ${USER_COLUMNS}, ${RANK_COLUMN}, u.pin_hash, u.pin_salt, s.expires_at AS session_expires_at
+    `SELECT ${USER_COLUMNS}, ${RANK_COLUMN}, s.expires_at AS session_expires_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.kind = 'user'`,
   ).bind(tokenHash);

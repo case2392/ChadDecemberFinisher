@@ -1,0 +1,185 @@
+// Sessions, rate limits, PIN checks with lockout, and the organizer password.
+
+import { hashToken, randomToken, stringsMatch, verifySecret } from './crypto.js';
+import { HttpError, buildCookie, invalidCredentials, readCookie, unauthenticated } from './http.js';
+import { sessionUserQuery } from './store.js';
+
+const DAY_SECONDS = 86_400;
+const SESSIONS = {
+  user: { cookie: 'df_session', lifetimeSeconds: 90 * DAY_SECONDS },
+  admin: { cookie: 'df_admin', lifetimeSeconds: 12 * 3600 },
+};
+
+const RATE_LIMITS = {
+  join: { max: 10, windowSeconds: 3600 },
+  login: { max: 30, windowSeconds: 15 * 60 },
+  admin_login: { max: 10, windowSeconds: 15 * 60 },
+};
+
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MINUTES = 15;
+const WRONG_PIN_MESSAGE = "That name and PIN don't match. Check both and try again.";
+
+function minutesText(count) {
+  return count === 1 ? '1 minute' : `${count} minutes`;
+}
+
+/**
+ * Prepares a new session: the statement that stores it (only the token's hash is kept)
+ * and the cookie that hands the token to the browser. Nothing is written until the
+ * caller runs the statement.
+ */
+export async function prepareSession(ctx, kind, userId = null) {
+  const { cookie, lifetimeSeconds } = SESSIONS[kind];
+  const token = randomToken();
+  const expiresAt = new Date(ctx.now + lifetimeSeconds * 1000).toISOString();
+  return {
+    tokenHash: await hashToken(token),
+    cookie: buildCookie(cookie, token, { maxAgeSeconds: lifetimeSeconds, secure: ctx.secure }),
+    insertStatement(userIdOverride = userId) {
+      return ctx.db
+        .prepare('INSERT INTO sessions (token_hash, kind, user_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(this.tokenHash, kind, userIdOverride, ctx.nowIso, expiresAt);
+    },
+  };
+}
+
+export function expiredCookie(ctx, kind) {
+  return buildCookie(SESSIONS[kind].cookie, '', { maxAgeSeconds: 0, secure: ctx.secure });
+}
+
+/** Hash of the session token in the request's cookie, or null when there is no cookie. */
+export async function sessionTokenHash(ctx, kind) {
+  const token = readCookie(ctx.request, SESSIONS[kind].cookie);
+  return token ? hashToken(token) : null;
+}
+
+export async function endSession(ctx, kind) {
+  const tokenHash = await sessionTokenHash(ctx, kind);
+  if (tokenHash) {
+    await ctx.db.prepare('DELETE FROM sessions WHERE token_hash = ? AND kind = ?').bind(tokenHash, kind).run();
+  }
+}
+
+/** Throws 401 unless `row` is a session that exists and has not expired. */
+export function assertLiveSession(ctx, row, expiresAt) {
+  if (!row || expiresAt <= ctx.nowIso) throw unauthenticated();
+}
+
+/** The signed-in participant (with rank), or a 401. */
+export async function requireUser(ctx) {
+  const tokenHash = await sessionTokenHash(ctx, 'user');
+  if (!tokenHash) throw unauthenticated();
+  const user = await sessionUserQuery(ctx.db, tokenHash).first();
+  assertLiveSession(ctx, user, user?.session_expires_at);
+  return user;
+}
+
+/** Confirms the request carries a live organizer session and returns its token hash. */
+export async function requireAdmin(ctx) {
+  const message = 'Please sign in with the organizer password.';
+  const tokenHash = await sessionTokenHash(ctx, 'admin');
+  if (!tokenHash) throw unauthenticated(message);
+  const session = await ctx.db
+    .prepare("SELECT expires_at FROM sessions WHERE token_hash = ? AND kind = 'admin'")
+    .bind(tokenHash)
+    .first();
+  if (!session || session.expires_at <= ctx.nowIso) throw unauthenticated(message);
+  return tokenHash;
+}
+
+/**
+ * Counts this request against a fixed-window limit for the caller's network and throws
+ * 429 once the limit is passed. The count is kept in one upserted row per network.
+ */
+export async function enforceRateLimit(ctx, bucket) {
+  const { max, windowSeconds } = RATE_LIMITS[bucket];
+  const nowSeconds = Math.floor(ctx.now / 1000);
+  const windowStart = nowSeconds - (nowSeconds % windowSeconds);
+  const row = await ctx.db
+    .prepare(
+      `INSERT INTO rate_limits (bucket, key, window_start, count) VALUES (?1, ?2, ?3, 1)
+       ON CONFLICT (bucket, key) DO UPDATE SET
+         count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
+         window_start = excluded.window_start
+       RETURNING count`,
+    )
+    .bind(bucket, ctx.clientKey, windowStart)
+    .first();
+  if (row.count > max) {
+    const secondsLeft = windowStart + windowSeconds - nowSeconds;
+    throw new HttpError(
+      429,
+      'rate_limited',
+      `Too many attempts from your network. Please try again in ${minutesText(Math.ceil(secondsLeft / 60))}.`,
+      { headers: { 'Retry-After': String(secondsLeft) } },
+    );
+  }
+}
+
+function lockedError(lockedUntil, nowMs) {
+  const minutesLeft = Math.max(1, Math.ceil((Date.parse(lockedUntil) - nowMs) / 60_000));
+  return new HttpError(
+    429,
+    'locked',
+    `Too many wrong PINs. This account is locked for ${minutesText(minutesLeft)}. If you forgot your PIN, ask the organizer to reset it.`,
+  );
+}
+
+/**
+ * Checks a PIN against an account (`{ id, pin_hash, pin_salt, locked_until }`).
+ * Throws `locked` while the account is locked, and `invalid_credentials` on a wrong PIN;
+ * the fifth wrong PIN in a row locks the account. The counter update is a single
+ * statement so parallel guesses cannot slip past the limit.
+ */
+export async function assertPin(ctx, account, pin, wrongPinMessage = WRONG_PIN_MESSAGE) {
+  if (account.locked_until !== null && account.locked_until > ctx.nowIso) {
+    throw lockedError(account.locked_until, ctx.now);
+  }
+  if (await verifySecret(pin, account.pin_salt, account.pin_hash)) return;
+
+  const lockUntil = new Date(ctx.now + LOCK_MINUTES * 60_000).toISOString();
+  const updated = await ctx.db
+    .prepare(
+      `UPDATE users SET
+         locked_until = CASE WHEN failed_logins + 1 >= ?1 THEN ?2 ELSE locked_until END,
+         failed_logins = CASE WHEN failed_logins + 1 >= ?1 THEN 0 ELSE failed_logins + 1 END
+       WHERE id = ?3
+       RETURNING locked_until`,
+    )
+    .bind(MAX_FAILED_LOGINS, lockUntil, account.id)
+    .first();
+  if (updated && updated.locked_until !== null && updated.locked_until > ctx.nowIso) {
+    throw lockedError(updated.locked_until, ctx.now);
+  }
+  throw invalidCredentials(wrongPinMessage);
+}
+
+/** The error for a sign-in that names nobody: indistinguishable from a wrong PIN. */
+export function unknownNameError() {
+  return invalidCredentials(WRONG_PIN_MESSAGE);
+}
+
+/** Statement that clears the failed-PIN counter and any lock on an account. */
+export function clearLockStatement(db, userId) {
+  return db.prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?').bind(userId);
+}
+
+export function adminPasswordSource(settings) {
+  return settings.admin_password_hash ? 'database' : 'environment';
+}
+
+/**
+ * True when `password` is the organizer password. A password saved from the admin
+ * panel replaces the ADMIN_PASSWORD secret; with neither, admin sign-in is unavailable.
+ */
+export async function isAdminPassword(ctx, settings, password) {
+  const stored = settings.admin_password_hash;
+  if (stored) return verifySecret(password, stored.salt, stored.hash);
+  if (ctx.env.ADMIN_PASSWORD) return stringsMatch(password, ctx.env.ADMIN_PASSWORD);
+  throw new HttpError(
+    503,
+    'admin_not_configured',
+    'No organizer password has been set up yet. Add the ADMIN_PASSWORD secret to the Worker, then try again.',
+  );
+}
