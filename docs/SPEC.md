@@ -10,8 +10,9 @@ panel. If you must deviate, say so explicitly in your final report.
 
 **Scope comes from the organizer and is fixed.** The participant app has:
 
-1. a hero (title, countdown or day progress, three live stats, buttons to Join / Check in,
-   Leaderboard and Rules) and a "Why we do this" section;
+1. a hero (title, a running **time-elapsed ticker** counting up from the kickoff — the
+   organizer explicitly does not want a countdown — day progress, three live stats,
+   buttons to Join / Check in, Leaderboard and Rules) and a "Why we do this" section;
 2. join / sign in, which becomes "Me" once signed in;
 3. the daily check-in;
 4. the live leaderboard;
@@ -63,7 +64,11 @@ scripts/run-api-tests.mjs   starts wrangler dev on a free port with a fresh
   `2026-12-01` … `2026-12-31`) in one **challenge timezone** (default `America/Chicago`).
   "Today" always means today's date in the challenge timezone, computed **on the server**.
   The client never derives dates from the device clock.
-- Phase: `before` (today < start), `live` (start ≤ today ≤ end), `after` (today > end).
+- The challenge **kicks off** at `kickoff_time` (local wall-clock time, default `15:00`)
+  on `start_date` in the challenge timezone. That instant is the **kickoff**.
+- Phase: `before` (now < kickoff), `live` (now ≥ kickoff and today ≤ end), `after`
+  (today > end). `start_date` is still day 1 and a full scoring day even though it
+  begins at the kickoff; every other day runs midnight to midnight.
 - **Challenge weeks** are 7-day blocks counted from `start_date`: days 1–7 are week 0,
   8–14 week 1, … (Dec 1–7, 8–14, 15–21, 22–28, 29–31). The last week may be short.
 - Activities belong to one of three tiers, each activity has its own `points`
@@ -79,7 +84,9 @@ scripts/run-api-tests.mjs   starts wrangler dev on a free port with a fresh
 - **Editable window**: a participant may create/edit check-ins for date `d` when `d` is a
   challenge day, `d ≤ today` and `d ≥ today − grace_days` (default `grace_days = 1`, so
   today and yesterday). This also lets the last day(s) be logged right after the
-  challenge ends. Outside the window → rejected. Admins can edit any challenge day ≤ today.
+  challenge ends. Outside the window → rejected. Nothing can be logged before the
+  kickoff (`not_started`), by participants or admins. Admins can edit any challenge
+  day ≤ today once the challenge has kicked off.
 - Weekly/monthly uniqueness is enforced on the server. When a save contains a weekly
   activity already logged on a *different* date in the same challenge week (or a monthly
   one already logged on any other date), that id is dropped from the save and reported
@@ -152,6 +159,7 @@ upload_chunks(upload_id INTEGER, seq INTEGER, data BLOB, PRIMARY KEY(upload_id, 
 | `tagline` | `"Join anytime. Finish strong."` | shown after the date range |
 | `why_text` | see below | "Why we do this"; plain text, blank line = new paragraph; hidden when empty |
 | `start_date` / `end_date` | `"2026-12-01"` / `"2026-12-31"` | end ≥ start, ≤ 62 days |
+| `kickoff_time` | `"15:00"` | `HH:MM`, 24-hour, local time on `start_date`; the elapsed ticker counts from here and check-ins open here |
 | `timezone` | `"America/Chicago"` | must be a valid IANA zone |
 | `grace_days` | `1` | integer 0–7 |
 | `registration_open` | `true` | |
@@ -259,19 +267,20 @@ When `TEST_MODE` is not `"1"` the header is ignored.
   "settings": {
     "title": "December Finisher", "subtitle": "2026", "eyebrow": "The Transformation Team",
     "tagline": "…", "why_text": "…", "start_date": "2026-12-01", "end_date": "2026-12-31",
-    "timezone": "America/Chicago", "grace_days": 1, "registration_open": true,
+    "kickoff_time": "15:00", "timezone": "America/Chicago", "grace_days": 1,
+    "registration_open": true,
     "join_code_required": false, "announcement": ""
   },
   "phase": {
     "status": "live",                 // before | live | after
     "today": "2026-12-03",            // in challenge tz
-    "day_number": 3,                  // 1-based; 0 before start; total_days after end
+    "day_number": 3,                  // 1-based; 0 before kickoff; total_days after end
     "total_days": 31,
     "week_index": 0,                  // of today, clamped to [0, weeks.length-1]
     "weeks": [ { "index": 0, "start": "2026-12-01", "end": "2026-12-07" } /* … */ ],
-    "starts_at": "2026-12-01T06:00:00.000Z",   // UTC instant of local midnight on start_date
+    "starts_at": "2026-12-01T21:00:00.000Z",   // the kickoff: UTC instant of kickoff_time on start_date
     "ends_at": "2027-01-01T06:00:00.000Z",     // UTC instant of local midnight after end_date
-    "editable_dates": ["2026-12-02", "2026-12-03"],  // ascending; [] before start / after window
+    "editable_dates": ["2026-12-02", "2026-12-03"],  // ascending; [] before kickoff / after window
     "timezone_label": "Central Time"  // generic long name of the zone; falls back to the IANA id
   },
   "activities": [ { "id": 1, "tier": "daily", "label": "…", "points": 1, "sort": 1 } ],  // active only, by tier then sort
@@ -295,7 +304,9 @@ Everywhere in the API, a user's `points` means their **score** (check-in points 
 `bonus_points`); `bonus_points` is also given separately so the UI can say where it came from.
 
 `starts_at`/`ends_at` must be correct for any IANA zone including DST transitions
-(compute the UTC instant of a local midnight properly; unit-test it).
+(compute the UTC instant of a local wall-clock time properly; unit-test it, including a
+kickoff time that falls in a spring-forward gap, which resolves to the first valid
+instant after the gap).
 
 `GET /api/users/:id` — public profile for the leaderboard drill-down:
 `{ ok, user: { id, name, goal, points, bonus_points, days, streak, best_streak, rank, joined_at },
@@ -365,7 +376,7 @@ for that date. Returns the `GET /api/me` body plus
 `"saved": { "date": "…", "activities": [...], "points": n,
             "ignored": [ { "id": 23, "reason": "weekly_done" | "monthly_done" | "unknown" | "archived", "on": "2026-12-02" } ] }`.
 Duplicated ids are de-duplicated. Errors: `unauthenticated`, `bad_request` (bad date or
-body), `not_started` (before `start_date`), `closed` (date outside the editable window).
+body), `not_started` (before the kickoff), `closed` (date outside the editable window).
 `ignored[].on` is present for the `*_done` reasons.
 
 `PUT /api/uploads?name=<url-encoded file name>` — body is the raw file,
@@ -445,8 +456,18 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
   `textContent` or escaped — never interpolated into `innerHTML` unescaped.
 - A strict CSP is served (`script-src 'self'`): no inline `<script>`, no inline event
   handlers. Inline `style` attributes are allowed.
-- All dates/phase come from the server (`phase.*`). The countdown ticks from
-  `starts_at − (server_time + elapsed since response)`.
+- All dates/phase come from the server (`phase.*`). The device clock is used only to
+  measure time passing since a response arrived: "now" = `server_time` + time since
+  that response. The elapsed ticker shows `now − starts_at`.
+- **Elapsed ticker** (in the hero): four tiles — DAYS, HRS, MIN, SEC — under the label
+  "TIME ELAPSED", updating every second. There is no countdown anywhere in the product.
+  - `before`: the ticker is not shown; instead one static line, "Starts Tue, Dec 1 at
+    3:00 PM Central Time" (format `starts_at` in `settings.timezone`, then
+    `timezone_label`). When the kickoff passes while the page is open, refetch state
+    and switch to the live ticker without a reload.
+  - `live`: the ticker runs, with "Day N of 31" and a thin progress bar beneath it.
+  - `after`: the ticker is frozen at `ends_at − starts_at` under the label
+    "CHALLENGE COMPLETE".
 - Fetches use `credentials: "same-origin"`; mutations send `Content-Type: application/json`.
 - Four views (hash routes, bottom tab bar on phones, top nav on desktop):
   1. **Today** (`#today`, default when signed in) — header with the date and a progress
@@ -464,12 +485,12 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      gets a brief celebration (respect `prefers-reduced-motion`). Points earned on that
      date are shown live. Entries reported in `saved.ignored` are un-ticked and
      explained in a toast.
-     States: before start → "Starts in …" countdown and a preview of the activity list
-     (not tappable); after the window closes → final results message.
+     States: before kickoff → the static "Starts … at …" line and a preview of the
+     activity list (not tappable); after the window closes → final results message.
   2. **Leaderboard** (`#board`, default when signed out) — the hero: eyebrow, title +
      subtitle, the date range derived from the settings ("December 1–31") followed by the
-     tagline, countdown or "Day N of 31" progress bar, three stats (participants,
-     check-ins today, activities logged), and buttons Join / Check in, Leaderboard, Rules.
+     tagline, the elapsed ticker (see above), three stats (participants, check-ins
+     today, activities logged), and buttons Join / Check in, Leaderboard, Rules.
      For signed-out visitors, "Why we do this" (`why_text`) sits directly under the hero.
      Then the podium for the top three; the full ranked list (rank, name, points, days
      logged, streak flame, a bar relative to the leader, "logged today" dot); the
@@ -478,13 +499,31 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      (from `/api/users/:id`; mention bonus points when non-zero as "includes N pts from
      an uploaded tracker"). Recent activity feed. Refreshes every 60 s while the tab is
      visible and on tab focus.
-  3. **Me** (`#me`) — points, rank, days logged, current and best streak; month calendar
-     heatmap (intensity by daily count, missed days since joining marked, today outlined;
-     tapping a day shows what was logged and jumps to editing if it is in the editable
-     window); edit name / email / optional goal / PIN; sign out.
+  3. **Me** (`#me`), titled "My December" (the month name comes from `start_date`) —
+     this is the screen a person lands on **immediately after joining**, so it must
+     read as a welcome. In order:
+     - an identity bar: initial avatar, display name, the person's own email, and a
+       "Sign out" button;
+     - four stat tiles: POINTS, RANK (`#1`), DAYS, STREAK (with a flame), and best
+       streak as a secondary detail;
+     - the month calendar: S M T W T F S header, one cell per challenge day showing the
+       day of the month, laid out on real weekdays; intensity by daily count once
+       logged, missed days since joining marked, today outlined, future days muted;
+       tapping a day shows what was logged and jumps to editing if it is in the
+       editable window;
+     - one status line under the calendar: with nothing logged yet, "You're in! Your
+       calendar fills in as you check in each day."; once logging, either an on-track
+       message (no missed days since the first check-in) or "N missed days since you
+       started — jump back in, every day you log counts."; after the end, a
+       finished-strong message;
+     - a primary button to the check-in ("Check in for today"), or before the kickoff
+       the static "Check-ins open Tue, Dec 1 at 3:00 PM Central Time" line;
+     - account settings, collapsed by default: edit name / email / optional goal / PIN.
+     On later visits a signed-in person still lands on Today by default.
   4. **Rules** (`#rules`) — in this order:
      - **Why we do this** — `why_text`.
      - **How it works** — generated from live settings and scoring, never hard-coded:
+       when it runs ("December 1 at 3:00 PM Central Time through December 31");
        join anytime, even mid-month; adapt any activity to your ability; check in each
        day (`timezone_label`) and you can still fill in the previous `grace_days` day(s);
        "12 daily activities — 1 point each, every day"; "5 weekly activities — 3 points
@@ -508,7 +547,8 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
   Join: display name ("shown on the leaderboard"), email ("never shown publicly — only
   the organizer sees it"), PIN (numeric keypad, 4–8 digits, with confirm; "you'll use
   your email and this PIN to sign in on another device"), join code when
-  `join_code_required`. Nothing else. Sign in: email + PIN. Server error messages are
+  `join_code_required`. Nothing else. A successful join goes straight to "My December"
+  (`#me`). Sign in: email + PIN (a successful sign-in goes to Today). Server error messages are
   shown inline next to the form. Forgot PIN → "ask the organizer to reset it".
 - `announcement` renders as a dismissible banner (dismissal remembered per text).
 - Empty, loading and error states for everything (first visitor sees an inviting empty
@@ -524,7 +564,7 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
 Use `public/tokens.css`. Theme "night run": deep ink surfaces, **ember** orange for effort,
 progress and streaks, **frost** blue for weekly, **gold** for monthly. Big condensed
 numerals (`--font-display`, weights 600–800, uppercase labels with letter-spacing) for
-scores, ranks and the countdown; system font for body text. It should feel like a
+scores, ranks and the elapsed ticker; system font for body text. It should feel like a
 scoreboard for a team that trains together — confident, athletic, uncluttered — and look
 intentionally designed rather than templated. Original work only: do not imitate any
 existing site's layout, colours or copy.
@@ -561,6 +601,7 @@ Desktop-first but usable on a phone. Same tokens, plainer and denser than the pu
 
 - Unit tests (node:test) for pure logic: date math and timezone handling (including a
   DST-observing zone and a zone ahead of UTC), week indexing with a short last week,
+  kickoff instant and phase on the start date (one minute before and at the kickoff),
   editable window, streak/best streak, ranking with ties and bonus points,
   scoring/max score, CSV quoting, the PDF writer (structure: header, xref offsets that
   actually point at their objects, page count grows with content, text escaping) and the
@@ -570,7 +611,7 @@ Desktop-first but usable on a phone. Same tokens, plainer and denser than the pu
   a fresh `--persist-to` directory and `X-Test-Now`) covering: join/login/logout, PIN
   lockout, name and email uniqueness, join code, check-in happy path, weekly/monthly
   uniqueness and `ignored`, editable window (today, yesterday, two days ago, future,
-  before start, after end + grace), leaderboard order/ranks/streaks across days, bonus
+  one minute before the kickoff vs at the kickoff, after end + grace), leaderboard order/ranks/streaks across days, bonus
   points in score and rank, privacy (no email or PIN material in public payloads),
   CSRF/content-type guards, tracker downloads, uploads (type and size limits, per-user
   and total caps, a 5 MB random file round-trips byte-exact through admin download,
