@@ -510,14 +510,14 @@ button.act:focus-visible { outline-offset: -3px; }
 .act-label > span, .act-label::after { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
 .act-label::after { content: attr(data-label); font-weight: 600; visibility: hidden; }
 .act-pts { font: 800 20px/1 var(--font-display); font-variant-numeric: tabular-nums; color: var(--tier-ink); visibility: hidden; }
-.act-pts.is-hint { visibility: visible; font-weight: 700; font-size: 16px; color: var(--text-3); }
+.act-pts.is-hint { visibility: visible; color: var(--text-3); }
 .act.is-on { background: var(--tier-wash); }
 button.act.is-on:active { background: var(--tier-wash); }
 .act.is-on .box { background: var(--tier); border-color: var(--tier); }
 .act.is-on .box .ic { opacity: 1; }
 .act.is-on .act-label > span { font-weight: 600; }
 .act.is-on .act-label::after { font-weight: 400; }
-.act.is-on .act-pts { visibility: visible; font-weight: 800; font-size: 20px; color: var(--tier-ink); }
+.act.is-on .act-pts { visibility: visible; color: var(--tier-ink); }
 .act.is-locked {
   color: var(--text-2);
   background: repeating-linear-gradient(135deg, transparent 0 7px, var(--hatch) 7px 8px), var(--ink-700);
@@ -715,6 +715,7 @@ button.rank:focus-visible { outline-offset: -3px; }
 .sheet-goal { margin: 2px 0 14px; padding-left: 12px; border-left: 4px solid var(--ember); font-size: 15px; line-height: 1.45; text-wrap: pretty; overflow-wrap: anywhere; }
 .sheet-goal small { display: block; margin-bottom: 3px; font: 700 11.5px/1 var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-3); }
 .sheet-loading { padding: 28px 0 20px; display: flex; align-items: center; gap: 10px; color: var(--text-2); }
+.sheet-retry { margin-top: 14px; }
 .iconbtn { width: 48px; height: 48px; margin-right: -12px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px; background: none; color: var(--text-2); }
 .iconbtn:hover { color: var(--text); }
 

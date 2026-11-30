@@ -4,7 +4,7 @@
 
 import { el, fill, icon, svgEl } from '../dom.js';
 import {
-  addDays, dateRange, formatNumber, kickoffParts, longDate, plural, relativeDay, shortDate, weekdayDate, weekdayName,
+  addDays, dateRange, diffDays, formatNumber, kickoffParts, longDate, plural, relativeDay, shortDate, weekdayDate, weekdayName,
 } from '../format.js';
 import { statTiles } from '../stats.js';
 import { store } from '../store.js';
@@ -207,12 +207,13 @@ export function createTodayView({ saver, openDate }) {
   }
 
   function tappableRow(activity, showPointsHint) {
-    const points = el('span', { class: 'act-pts', 'aria-hidden': 'true' });
+    // Always in the row, shown once ticked, so its width never changes the label's wrapping.
+    const points = el('span', { class: showPointsHint ? 'act-pts is-hint' : 'act-pts', 'aria-hidden': 'true' }, `+${activity.points}`);
     const button = el('button', { class: 'act', type: 'button', 'aria-pressed': 'false', dataset: { id: activity.id }, onclick: () => toggle(activity) },
       el('span', { class: 'box' }, icon('check')),
       el('span', { class: 'act-label', dataset: { label: activity.label } }, el('span', {}, activity.label)),
       points);
-    parts.rows.set(activity.id, { activity, button, points, showPointsHint });
+    parts.rows.set(activity.id, { activity, button });
     return el('li', {}, button);
   }
 
@@ -251,7 +252,7 @@ export function createTodayView({ saver, openDate }) {
     const { phase } = state;
     const groups = groupByTier(state.activities);
     const [weekday, monthDay] = [weekdayName(selectedDate), shortDate(selectedDate)];
-    const dayNumber = phase.total_days - (Date.parse(state.settings.end_date) - Date.parse(selectedDate)) / 86_400_000;
+    const dayNumber = diffDays(selectedDate, state.settings.start_date) + 1;
     parts = { rows: new Map(), ring: buildRing(groups.daily.length), tally: null, points: el('b', {}), saveSlot: el('div', { class: 'save-slot', role: 'status', 'aria-live': 'polite' }) };
     statusKey = '';
 
@@ -277,12 +278,10 @@ export function createTodayView({ saver, openDate }) {
     const ticked = tickedOn(selectedDate);
     let dailyDone = 0;
     let points = 0;
-    for (const { activity, button, points: pointsCell, showPointsHint } of parts.rows.values()) {
+    for (const { activity, button } of parts.rows.values()) {
       const on = ticked.has(activity.id);
       button.classList.toggle('is-on', on);
       button.setAttribute('aria-pressed', String(on));
-      pointsCell.textContent = on || !showPointsHint ? `+${activity.points}` : `${activity.points}`;
-      pointsCell.classList.toggle('is-hint', showPointsHint && !on);
       if (on) points += activity.points;
       if (on && activity.tier === 'daily') dailyDone += 1;
     }

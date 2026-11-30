@@ -43,8 +43,7 @@ export function createProfileSheet() {
   function renderError(userId, error) {
     fill(body, header('Profile'),
       el('p', { class: 'notice notice-error', role: 'alert' }, icon('alert'), el('span', {}, error.message)),
-      el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => open(userId) }, icon('retry'), 'Try again'));
-    body.lastElementChild.style.marginTop = '14px';
+      el('button', { class: 'btn btn-ghost sheet-retry', type: 'button', onclick: () => open(userId) }, icon('retry'), 'Try again'));
   }
 
   function renderProfile({ user, days }) {
