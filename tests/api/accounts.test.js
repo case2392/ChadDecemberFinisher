@@ -7,6 +7,7 @@ import {
   Client, EDITABLE_DEFAULTS, addMinutes, at, expectError, expectOk, getState, joinParticipant, uniquePerson,
   useTestChallenge,
 } from './helpers.js';
+import { RATE_LIMITS } from '../../src/lib/limits.js';
 
 const challenge = useTestChallenge();
 const NOW = at('2026-12-10');
@@ -144,11 +145,12 @@ describe('joining', () => {
     expectError(await new Client().post('/api/join', { ...uniquePerson('No Seat'), pin: '0421' }), 409, 'conflict');
   });
 
-  test('is limited to 10 an hour from one address', async () => {
+  test('is limited per hour from one address, far above what a team joining together needs', async () => {
     const ip = '203.0.113.10';
     const hour = '2026-12-12T18:00:00.000Z';
-    for (let attempt = 1; attempt <= 10; attempt++) {
-      const client = new Client({ ip, now: addMinutes(hour, attempt) });
+    assert.ok(RATE_LIMITS.join.max >= 100, 'a whole team behind one address must be able to join in an hour');
+    for (let attempt = 1; attempt <= RATE_LIMITS.join.max; attempt++) {
+      const client = new Client({ ip, now: addMinutes(hour, 1 + (attempt % 20)) });
       expectOk(await client.post('/api/join', { ...uniquePerson('Crowd'), pin: '0421' }), 201);
     }
     const person = { ...uniquePerson('Crowd'), pin: '0421' };
@@ -259,11 +261,11 @@ describe('signing in and out', () => {
     expectError(await client.get('/api/me', { now: addMinutes(NOW, 90 * DAY_MINUTES) }), 401, 'unauthenticated');
   });
 
-  test('sign-in attempts are limited to 30 per 15 minutes from one address', async () => {
+  test('sign-in attempts are limited per 15 minutes from one address', async () => {
     const ip = '203.0.113.20';
     const window = '2026-12-12T19:00:00.000Z';
     const guess = { email: uniquePerson('Ghost').email, pin: '0000' };
-    for (let attempt = 1; attempt <= 30; attempt++) {
+    for (let attempt = 1; attempt <= RATE_LIMITS.login.max; attempt++) {
       expectError(await new Client({ ip, now: window }).post('/api/login', guess), 401, 'invalid_credentials');
     }
     const refused = await new Client({ ip, now: addMinutes(window, 5) }).post('/api/login', guess);

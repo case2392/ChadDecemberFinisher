@@ -302,8 +302,12 @@ All API routes live under `/api/`. JSON in, JSON out, `Cache-Control: no-store`.
   unknown email the PIN is hashed anyway, so the answer takes about as long.
 - A request whose session cookie no longer maps to a live session is answered 401
   together with a `Set-Cookie` that drops the stale cookie.
-- IP rate limits (fixed window, `CF-Connecting-IP`, fall back to `"local"`): join 10/hour,
-  login 30/15 min, admin login 10/15 min, uploads 20/hour. → 429 `rate_limited`.
+- IP rate limits (fixed window, `CF-Connecting-IP`, fall back to `"local"`): join 200/hour,
+  login 300/15 min, admin login 10/15 min, uploads 60/hour (`src/lib/limits.js`). → 429
+  `rate_limited`. The join and sign-in limits are deliberately far above what a team
+  needs: everyone may share one address (event Wi-Fi, or a mobile carrier's shared
+  addresses) and will join within the same hour of the link going out. They stop a
+  script, not people; PIN guessing is stopped per account by the lockout.
 - Names: trimmed, inner whitespace collapsed, 2–30 chars, no control characters.
   `name_key` = lowercased name; uniqueness is on `name_key`.
 - Email: required, trimmed, ≤ 120 chars, must look like an email. `email_key` =

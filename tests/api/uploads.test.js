@@ -11,6 +11,7 @@ import {
 import {
   Client, addMinutes, at, expectError, expectOk, joinParticipant, useTestChallenge,
 } from './helpers.js';
+import { RATE_LIMITS } from '../../src/lib/limits.js';
 
 const challenge = useTestChallenge();
 const NOW = at('2026-12-10');
@@ -169,19 +170,19 @@ describe('uploading a tracker', () => {
     assert.equal(stored.length, MAX_UPLOADS_PER_USER);
   });
 
-  test('is limited to 20 an hour from one address', async () => {
+  test('is limited per hour from one address', async () => {
     const ip = '203.0.113.30';
     const hour = '2026-12-13T18:00:00.000Z';
     const people = [];
     for (let count = 0; count < 5; count++) people.push(await joinParticipant({ label: 'Busy', now: hour }));
     for (const person of people) person.client.ip = ip;
 
-    for (let number = 0; number < 20; number++) {
+    for (let number = 0; number < RATE_LIMITS.uploads.max; number++) {
       const person = people[number % people.length];
       expectOk(await person.client.upload(`file-${number}.pdf`, randomBytes(10)));
       expectOk(await person.client.delete(`/api/uploads/${expectOk(await person.client.get('/api/me')).uploads[0].id}`));
     }
-    const refused = await people[0].client.upload('file-21.pdf', randomBytes(10), { now: addMinutes(hour, 45) });
+    const refused = await people[0].client.upload('one-too-many.pdf', randomBytes(10), { now: addMinutes(hour, 45) });
     expectError(refused, 429, 'rate_limited');
     assert.equal(refused.headers.get('Retry-After'), String(15 * 60));
     expectOk(await people[0].client.upload('next-hour.pdf', randomBytes(10), { now: addMinutes(hour, 60) }));

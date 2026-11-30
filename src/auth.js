@@ -3,18 +3,12 @@
 import { hashSecret, hashToken, randomToken, stringsMatch, verifySecret } from './crypto.js';
 import { HttpError, buildCookie, invalidCredentials, readCookie, unauthenticated } from './http.js';
 import { sessionUserQuery } from './store.js';
+import { RATE_LIMITS } from './lib/limits.js';
 
 const DAY_SECONDS = 86_400;
 const SESSIONS = {
   user: { cookie: 'df_session', lifetimeSeconds: 90 * DAY_SECONDS },
   admin: { cookie: 'df_admin', lifetimeSeconds: 12 * 3600 },
-};
-
-const RATE_LIMITS = {
-  join: { max: 10, windowSeconds: 3600 },
-  login: { max: 30, windowSeconds: 15 * 60 },
-  admin_login: { max: 10, windowSeconds: 15 * 60 },
-  uploads: { max: 20, windowSeconds: 3600 },
 };
 
 const MAX_FAILED_LOGINS = 5;
