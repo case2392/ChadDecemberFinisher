@@ -4,6 +4,7 @@
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -50,6 +51,17 @@ export function describeDate(date) {
   return `${MONTH_NAMES[month - 1]} ${day}`;
 }
 
+/** "3:00 PM" from "15:00" — for sentences shown to people. */
+export function describeTime(time) {
+  const [hours, minutes] = time.split(':').map(Number);
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+/** True for a 24-hour wall-clock time written as HH:MM. */
+export function isValidTime(value) {
+  return typeof value === 'string' && TIME_PATTERN.test(value);
+}
+
 const zoneFormatters = new Map();
 
 function zoneFormatter(timeZone) {
@@ -59,13 +71,23 @@ function zoneFormatter(timeZone) {
       timeZone,
       calendar: 'gregory',
       numberingSystem: 'latn',
+      hourCycle: 'h23',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
     });
     zoneFormatters.set(timeZone, formatter);
   }
   return formatter;
+}
+
+function zoneParts(epochMs, timeZone) {
+  const parts = {};
+  for (const part of zoneFormatter(timeZone).formatToParts(epochMs)) parts[part.type] = part.value;
+  return parts;
 }
 
 /**
@@ -82,32 +104,85 @@ export function canonicalTimeZone(value) {
   }
 }
 
-/** The calendar date that the instant `epochMs` falls on in `timeZone`. */
-export function dateInZone(epochMs, timeZone) {
-  const parts = {};
-  for (const part of zoneFormatter(timeZone).formatToParts(epochMs)) parts[part.type] = part.value;
-  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`;
+const zoneLabels = new Map();
+
+function genericZoneName(timeZone) {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longGeneric' });
+    return formatter.formatToParts(0).find((part) => part.type === 'timeZoneName')?.value ?? '';
+  } catch {
+    return '';
+  }
 }
 
 /**
- * The instant (epoch ms) at which calendar `date` begins in `timeZone`.
- *
- * Found by searching for the first minute whose local date has reached `date`, rather
- * than by subtracting a UTC offset: that stays correct on days when a daylight-saving
- * change removes local midnight (the day then begins at 01:00) or repeats it.
- * Whole minutes are enough because zone offsets and transitions fall on minute boundaries.
+ * What people call the zone all year round ("Central Time"). Zones without such a name
+ * come back from the runtime as a bare offset ("GMT+00:00"); the IANA id says more than that.
  */
-export function startOfDayInZone(date, timeZone) {
-  // UTC offsets range from −12:00 to +14:00, which bounds where the local day can begin.
-  const utcMidnightMinute = epochDay(date) * 1440;
-  let before = utcMidnightMinute - 14 * 60 - 1;
-  let reached = utcMidnightMinute + 12 * 60;
+export function timeZoneLabel(timeZone) {
+  let label = zoneLabels.get(timeZone);
+  if (label === undefined) {
+    const name = genericZoneName(timeZone);
+    label = name === '' || name.startsWith('GMT') ? timeZone : name;
+    zoneLabels.set(timeZone, label);
+  }
+  return label;
+}
+
+/** The calendar date that the instant `epochMs` falls on in `timeZone`. */
+export function dateInZone(epochMs, timeZone) {
+  const parts = zoneParts(epochMs, timeZone);
+  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`;
+}
+
+/** How far the zone's wall clock is ahead of UTC at `epochMs`, in milliseconds. */
+function utcOffset(epochMs, timeZone) {
+  const wholeSecond = Math.floor(epochMs / 1000) * 1000;
+  const parts = zoneParts(wholeSecond, timeZone);
+  const reading = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return reading - wholeSecond;
+}
+
+/** The first whole minute after `earlier` (and no later than `later`) at which the zone has left `oldOffset`. */
+function firstMinuteAfterClockChange(earlier, later, oldOffset, timeZone) {
+  let before = Math.floor(earlier / MINUTE_MS);
+  let reached = Math.ceil(later / MINUTE_MS);
   while (reached - before > 1) {
     const middle = Math.floor((before + reached) / 2);
-    if (dateInZone(middle * MINUTE_MS, timeZone) >= date) reached = middle;
-    else before = middle;
+    if (utcOffset(middle * MINUTE_MS, timeZone) === oldOffset) before = middle;
+    else reached = middle;
   }
   return reached * MINUTE_MS;
+}
+
+/**
+ * The instant (epoch ms) at which a wall clock in `timeZone` reads `time` ("HH:MM") on
+ * calendar `date`.
+ *
+ * A reading is turned into an instant by subtracting the zone's UTC offset, and the
+ * offset can differ on either side of a daylight-saving change, so both are tried:
+ * - normally exactly one candidate really shows the reading;
+ * - when the clocks go back the reading happens twice, and the first occurrence wins;
+ * - when the clocks go forward over the reading it never happens, and the answer is the
+ *   moment of the change itself: the first valid instant after the gap.
+ */
+export function instantInZone(date, time, timeZone) {
+  const [hours, minutes] = time.split(':').map(Number);
+  const reading = epochDay(date) * DAY_MS + (hours * 60 + minutes) * MINUTE_MS;
+  const offsetBefore = utcOffset(reading - DAY_MS, timeZone);
+  const offsetAfter = utcOffset(reading + DAY_MS, timeZone);
+  const showsReading = (instant) => instant + utcOffset(instant, timeZone) === reading;
+  const candidates = [reading - offsetBefore, reading - offsetAfter].filter(showsReading);
+  if (candidates.length > 0) return Math.min(...candidates);
+  return firstMinuteAfterClockChange(reading - offsetAfter, reading - offsetBefore, offsetBefore, timeZone);
+}
+
+/**
+ * The instant at which calendar `date` begins in `timeZone`. On a day whose local
+ * midnight is skipped by a clock change the day begins at the change (01:00 local).
+ */
+export function startOfDayInZone(date, timeZone) {
+  return instantInZone(date, '00:00', timeZone);
 }
 
 /** Seven-day blocks counted from the start date; the last one may be shorter. */
@@ -142,27 +217,41 @@ export function isAdminEditable(date, settings, today) {
   return isChallengeDay(date, settings) && date <= today;
 }
 
-/** The `phase` object of the API: where "now" sits relative to the challenge. */
+/** The kickoff: the instant the challenge opens, `kickoff_time` on `start_date` in the challenge zone. */
+export function kickoffInstant({ start_date, kickoff_time, timezone }) {
+  return instantInZone(start_date, kickoff_time, timezone);
+}
+
+/** "December 1 at 3:00 PM Central Time" — when check-ins open, for messages shown to people. */
+export function describeKickoff({ start_date, kickoff_time, timezone }) {
+  return `${describeDate(start_date)} at ${describeTime(kickoff_time)} ${timeZoneLabel(timezone)}`;
+}
+
+/**
+ * The `phase` object of the API: where "now" sits relative to the challenge. Nothing
+ * is open before the kickoff, even though the start date is a full scoring day.
+ */
 export function computePhase(settings, nowMs) {
   const { start_date: startDate, end_date: endDate, timezone } = settings;
+  const kickoff = kickoffInstant(settings);
+  const started = nowMs >= kickoff;
   const today = dateInZone(nowMs, timezone);
   const totalDays = diffDays(endDate, startDate) + 1;
   const weeks = buildWeeks(startDate, endDate);
 
-  let status = 'live';
-  if (today < startDate) status = 'before';
-  else if (today > endDate) status = 'after';
+  let status = 'before';
+  if (started) status = today > endDate ? 'after' : 'live';
 
-  const daysSinceStart = diffDays(today, startDate);
   return {
     status,
     today,
-    day_number: Math.min(Math.max(daysSinceStart + 1, 0), totalDays),
+    day_number: started ? Math.min(Math.max(diffDays(today, startDate) + 1, 1), totalDays) : 0,
     total_days: totalDays,
     week_index: Math.min(Math.max(weekIndexOf(today, startDate), 0), weeks.length - 1),
     weeks,
-    starts_at: new Date(startOfDayInZone(startDate, timezone)).toISOString(),
+    starts_at: new Date(kickoff).toISOString(),
     ends_at: new Date(startOfDayInZone(addDays(endDate, 1), timezone)).toISOString(),
-    editable_dates: editableDates(settings, today),
+    editable_dates: started ? editableDates(settings, today) : [],
+    timezone_label: timeZoneLabel(timezone),
   };
 }

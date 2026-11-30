@@ -1,14 +1,23 @@
-// What a brand-new database is seeded with.
+// What a brand-new database is seeded with. This is the only place the organizer's
+// default copy and activity list live: everything else (the Worker, the tests, the
+// seed script) reads them from here or from /api/state.
+
+const WHY_PARAGRAPHS = [
+  'As a Team, our confidence is not based on what we tell ourselves, but rather on the stack of undeniable proof that we are who we say we are. We outwork our self doubt! As Brent Harris always says "Fortis Pergo - Finish Strong". This challenge embodies something that would make him proud. The holidays and the end of the year always give you 100 excuses not to be better. This challenge is about pushing through them.',
+  "It's a solo mission, joined together by a community of Winners, Overcomers and flat out Good People: The Transformation Team.",
+  'Be better, and pass it on.',
+];
 
 /** Every setting and its default. `admin_password_hash` is private and never leaves the server. */
 export const DEFAULT_SETTINGS = {
   title: 'December Finisher',
   subtitle: '2026',
-  host_name: '',
-  tagline: "Don't wait for January. Finish the year strong.",
-  why_text: '',
+  eyebrow: 'The Transformation Team',
+  tagline: 'Join anytime. Finish strong.',
+  why_text: WHY_PARAGRAPHS.join('\n\n'),
   start_date: '2026-12-01',
   end_date: '2026-12-31',
+  kickoff_time: '15:00',
   timezone: 'America/Chicago',
   grace_days: 1,
   registration_open: true,
@@ -18,61 +27,37 @@ export const DEFAULT_SETTINGS = {
   admin_password_hash: null,
 };
 
-const DAILY_LABELS = [
-  'Move for 30 minutes (run, lift, walk, anything)',
-  'Hit your water goal',
-  'Up at the first alarm, no snooze',
-  'Make your bed',
-  'Eat one meal with no junk in it',
-  'No fast food or soda today',
-  'Stretch or do mobility work for 10 minutes',
-  'Read 10 pages',
-  'Five quiet minutes: pray, meditate or breathe',
-  "Write down three things you're grateful for",
-  'Plan tomorrow: write your top three priorities',
-  'Get outside for 10 minutes',
-  '100 reps of something (push-ups, squats, sit-ups)',
-  'End your shower cold',
-  'No phone for the first 30 minutes of the day',
-  'In bed on time for 7+ hours of sleep',
-  'Encourage someone by text, call or in person',
-  "Do one thing you've been putting off",
-  'Tidy one space for 10 minutes',
-  'Learn something for 15 minutes (podcast, course, practice)',
-];
+/** Points a new activity is worth when the organizer doesn't say otherwise. */
+export const DEFAULT_POINTS = { daily: 1, weekly: 3, monthly: 5 };
 
-const WEEKLY_LABELS = [
-  'A long effort: 60+ minutes of training',
-  "Try a workout you've never done",
-  "Call or meet up with someone you haven't talked to lately",
-  'Cook a meal from scratch',
-  'A screen-free evening',
-  'Do something generous without taking credit',
-  'Review what you spent this week',
-  'Take a progress photo or log your numbers',
-  'Spend an hour on a hobby or creative project',
-  'Prep for the week ahead (meals, calendar, gear)',
-];
+const DEFAULT_LABELS = {
+  daily: [
+    'Drink 100 oz of water',
+    'Do something that makes you nervous',
+    'Say a positive affirmation about yourself',
+    'Hold the door open for someone',
+    'Meditate for 10 mins (sit in silence and listen, pray, or think)',
+    'Listen to 2 audios',
+    'Read for 15 mins',
+    'Share your story (Prospect or Customer)',
+    "Don't hit snooze",
+    'Tell someone you love them, and why',
+    'Do 50 pushups or 50 air squats',
+  ],
+  weekly: [
+    'Check in via FaceTime with a family member or old friend',
+    'Write a journal entry with your thoughts from the day',
+    'Offer to help someone',
+    'Go on a run (any distance, but one that pushes you!)',
+    'Watch the sunrise, or sunset',
+    'Post in QC an encouragement to a Crossline',
+  ],
+  monthly: [
+    'Make 10 goals for 2027 for you and your family',
+    'Send your Upline an assessment of your 2026 (good, bad, what can change etc.)',
+  ],
+};
 
-const MONTHLY_LABELS = [
-  'Set a personal record or finish a hard physical challenge',
-  'Finish a book',
-  'Give to a cause: money, time or goods',
-  'Write your goals for next year',
-  'Build a budget for next year',
-  'Declutter and donate a bag of stuff',
-  'Write a thank-you note to someone who shaped you',
-  'Do something that scares you',
-  'Take a full day off social media',
-  "Book a check-up you've been putting off (doctor, dentist, eyes)",
-];
-
-function tierDefaults(tier, points, labels) {
-  return labels.map((label, index) => ({ tier, label, points, sort: index + 1 }));
-}
-
-export const DEFAULT_ACTIVITIES = [
-  ...tierDefaults('daily', 1, DAILY_LABELS),
-  ...tierDefaults('weekly', 3, WEEKLY_LABELS),
-  ...tierDefaults('monthly', 5, MONTHLY_LABELS),
-];
+/** The organizer's activity list in seeding order: `{ tier, label, points, sort }`. */
+export const DEFAULT_ACTIVITIES = Object.entries(DEFAULT_LABELS).flatMap(([tier, labels]) =>
+  labels.map((label, index) => ({ tier, label, points: DEFAULT_POINTS[tier], sort: index + 1 })));
