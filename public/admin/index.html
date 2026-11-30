@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f5f0e6">
+<title>Organizer panel</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/admin/admin.css">
+<script type="module" src="/admin/admin.js"></script>
+</head>
+<body>
+
+<noscript>
+  <p class="noscript">The organizer panel needs JavaScript. Turn it on in your browser and reload this page.</p>
+</noscript>
+
+<div id="boot" class="boot">
+  <p class="eyebrow"><i></i>Organizer panel</p>
+  <p id="boot-status" class="boot-status" role="status">Loading…</p>
+  <button id="boot-retry" class="btn btn-primary" type="button" hidden><span>Try again</span></button>
+</div>
+
+<main id="gate" class="gate" hidden>
+  <div class="gate-box">
+    <p class="eyebrow"><i></i>Organizer panel</p>
+    <h1 class="gate-title"><span id="gate-title">Organizer sign-in</span> <span id="gate-subtitle" class="accent"></span></h1>
+    <p id="gate-lead" class="gate-lead">Enter the organizer password to manage the challenge.</p>
+    <p id="gate-info" class="gate-info" role="status" hidden></p>
+
+    <form id="gate-form" class="gate-form" novalidate>
+      <input class="visually-hidden" type="text" name="username" value="organizer" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+      <div class="field">
+        <label for="gate-password">Organizer password</label>
+        <input id="gate-password" class="input" name="password" type="password" autocomplete="current-password" aria-describedby="gate-error">
+        <p id="gate-error" class="field-error" role="alert" hidden></p>
+      </div>
+      <button id="gate-submit" class="btn btn-primary btn-block" type="submit"><span>Sign in</span></button>
+    </form>
+
+    <section id="gate-setup" class="gate-setup" aria-labelledby="gate-setup-title" hidden>
+      <h2 id="gate-setup-title">The organizer password hasn't been set up yet</h2>
+      <p id="gate-setup-message"></p>
+      <p>This is a one-time step for whoever installed the site:</p>
+      <ol>
+        <li>Open the Cloudflare dashboard and go to <b>Workers &amp; Pages</b>, then open this site's Worker.</li>
+        <li>Under <b>Settings → Variables and Secrets</b>, add a secret named <code>ADMIN_PASSWORD</code> with the password you want to use.</li>
+        <li>Save and deploy, then come back here and sign in with that password.</li>
+      </ol>
+      <p class="hint">From a terminal the same thing is <code>npx wrangler secret put ADMIN_PASSWORD</code>. Once you are in, you can change the password under Settings.</p>
+    </section>
+
+    <p class="gate-foot"><a class="textlink" href="/">Back to the challenge</a></p>
+  </div>
+</main>
+
+<div id="app" hidden>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="masthead">
+    <div class="wrap masthead-row">
+      <div class="brand">
+        <p class="eyebrow"><i></i>Organizer panel</p>
+        <p class="brand-title"><span id="brand-title"></span> <span id="brand-subtitle" class="accent"></span></p>
+      </div>
+      <div class="masthead-actions">
+        <button id="refresh" class="btn btn-ghost btn-small" type="button"><span>Refresh</span></button>
+        <a class="btn btn-ghost btn-small" href="/" target="_blank" rel="noopener"><span>View site</span></a>
+        <button id="sign-out" class="btn btn-ghost btn-small" type="button"><span>Sign out</span></button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Sections">
+    <div class="wrap tabs-row" id="tabs">
+      <a class="tab" href="#overview" data-view="overview">Overview</a>
+      <a class="tab" href="#participants" data-view="participants">Participants <span class="tab-count" id="count-participants"></span></a>
+      <a class="tab" href="#trackers" data-view="trackers">Uploaded trackers <span class="tab-count" id="count-trackers"></span></a>
+      <a class="tab" href="#activities" data-view="activities">Activities</a>
+      <a class="tab" href="#settings" data-view="settings">Settings</a>
+      <a class="tab" href="#danger" data-view="danger">Danger zone</a>
+    </div>
+  </nav>
+
+  <main id="main" class="wrap main" tabindex="-1">
+    <section id="view-overview" class="view" aria-labelledby="title-overview" hidden></section>
+    <section id="view-participants" class="view" aria-labelledby="title-participants" hidden></section>
+    <section id="view-trackers" class="view" aria-labelledby="title-trackers" hidden></section>
+    <section id="view-activities" class="view" aria-labelledby="title-activities" hidden></section>
+    <section id="view-settings" class="view" aria-labelledby="title-settings" hidden></section>
+    <section id="view-danger" class="view" aria-labelledby="title-danger" hidden></section>
+  </main>
+</div>
+
+<div id="toasts" class="toasts"></div>
+
+</body>
+</html>
