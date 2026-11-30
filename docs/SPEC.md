@@ -170,7 +170,7 @@ upload_chunks(upload_id INTEGER, seq INTEGER, data BLOB, PRIMARY KEY(upload_id, 
 
 Default `why_text` (the organizer's own words — keep them exactly, three paragraphs):
 
-> As a Team, our confidence is not based on what we tell ourselves, but rather on the stack of undeniable proof that we are who we say we are. We outwork our self doubt! As Brent Harris always says "Fortis Pergao - Finish Strong". This challenge embodies something that would make him proud. The holidays and the end of the year always give you 100 excuses not to be better. This challenge is about pushing through them.
+> As a Team, our confidence is not based on what we tell ourselves, but rather on the stack of undeniable proof that we are who we say we are. We outwork our self doubt! As Brent Harris always says "Fortis Pergo - Finish Strong". This challenge embodies something that would make him proud. The holidays and the end of the year always give you 100 excuses not to be better. This challenge is about pushing through them.
 >
 > It's a solo mission, joined together by a community of Winners, Overcomers and flat out Good People: The Transformation Team.
 >
