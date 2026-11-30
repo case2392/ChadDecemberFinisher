@@ -209,12 +209,13 @@ main:focus { outline: 0; }
   display: flex; align-items: center; gap: 4px;
   max-width: min(100%, 440px); padding: 12px 16px;
   border-radius: var(--r-md); background: var(--text); color: var(--ink-950);
-  box-shadow: var(--shadow);
+  /* The paper-coloured edge keeps a toast legible when it lands on a dark block. */
+  box-shadow: 0 0 0 2px var(--ink-950), var(--shadow);
   font-size: 14.5px; line-height: 1.4; text-wrap: pretty;
   pointer-events: auto;
   animation: toast-in 0.22s var(--ease);
 }
-.toast.is-error { box-shadow: inset 4px 0 0 var(--danger), var(--shadow); }
+.toast.is-error { box-shadow: inset 4px 0 0 var(--danger), 0 0 0 2px var(--ink-950), var(--shadow); }
 .toast.has-action { padding: 4px 6px 4px 16px; }
 .toast-text { flex: 1; min-width: 0; padding: 0; }
 .toast.has-action .toast-text { padding: 8px 0; }
@@ -365,6 +366,9 @@ main:focus { outline: 0; }
 .stats-4 dd { display: flex; align-items: flex-end; gap: 2px; }
 .stats-4 dd sup { font-size: 24px; line-height: 1; color: var(--text-3); align-self: flex-start; margin: 3px 1px 0 0; }
 .stats-4 .is-key dd { color: var(--ember); }
+.stats-4 .is-long dd { font-size: 34px; line-height: 1.16; }
+.stats-4 .is-xlong dd { font-size: 26px; line-height: 1.52; }
+.stats-4 .is-long dd sup, .stats-4 .is-xlong dd sup { font-size: 18px; }
 .stats-4 dt small { display: block; margin-top: 5px; font: inherit; font-size: 11px; letter-spacing: 0.12em; color: var(--text-3); white-space: nowrap; }
 .flame { width: 28px; height: 28px; margin: 0 0 5px 3px; flex: none; }
 .flame.is-out { --flame: var(--ink-500); --flame-core: var(--ink-700); }
@@ -410,7 +414,9 @@ button.day:focus-visible { outline-offset: 5px; }
 .status-ic .ic { width: 14px; height: 14px; }
 .status.is-nudge .status-ic { background: var(--gold); color: var(--text); }
 .me-cta { margin-top: 15px; }
-.me-opens { margin-top: 15px; }
+.me-opens { margin-top: 15px; padding: 14px 16px 13px; }
+.me-opens .startline-day { font-size: 29px; line-height: 0.95; }
+.me-opens .startline-time { margin-top: 7px; font-size: 14px; }
 .bonus-note { margin-top: 12px; font-size: 13.5px; line-height: 1.4; color: var(--text-2); }
 
 .disclose {
@@ -677,7 +683,7 @@ button.rank:focus-visible { outline-offset: -3px; }
 @keyframes flash { 0%, 55% { background: var(--heat-1); } }
 
 .empty { margin-top: 16px; padding: 22px 18px 20px; border: 1.5px dashed var(--ink-500); border-radius: var(--r-lg); }
-.empty-title { font: 800 34px/0.94 var(--font-display); text-transform: uppercase; letter-spacing: 0.005em; text-wrap: balance; }
+.empty .empty-title { margin-top: 0; font: 800 34px/0.94 var(--font-display); color: var(--text); text-transform: uppercase; letter-spacing: 0.005em; text-wrap: balance; }
 .empty p { margin-top: 8px; font-size: 15px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
 .empty .btn { margin-top: 16px; }
 .board-note { margin-top: 12px; font-size: 14px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
@@ -841,14 +847,11 @@ button.rank:focus-visible { outline-offset: -3px; }
   .col-board .board .sec-head { border-top: 0; padding-top: 0; }
 
   /* Today: the date, ring and save state stay in view beside the list. */
-  .view-today.is-checkin { max-width: 1000px; display: grid; grid-template-columns: 340px minmax(0, 520px); justify-content: space-between; align-items: start; padding-top: 12px; }
+  .view-today.is-checkin { max-width: 1072px; display: grid; grid-template-columns: 390px minmax(0, 520px); justify-content: space-between; align-items: start; padding-top: 12px; }
   .is-checkin .today-side { display: block; position: sticky; top: 76px; }
-  .is-checkin .today-head { flex-direction: column-reverse; align-items: flex-start; gap: 22px; padding-top: 28px; }
-  .is-checkin .ring { width: 168px; height: 168px; }
-  .is-checkin .ring-label b { font-size: 66px; }
-  .is-checkin .ring-label small { font-size: 28px; }
-  .is-checkin .today-bar { position: static; margin: 22px 0 0; padding: 0; flex-wrap: wrap; }
-  .is-checkin .quiet { margin-top: 14px; }
-  .is-checkin .today-main { padding-top: 16px; }
+  .is-checkin .today-head { padding-top: 28px; }
+  .is-checkin .today-bar { position: static; margin: 20px 0 0; padding: 0; flex-wrap: wrap; }
+  .is-checkin .quiet { margin-top: 12px; }
+  .is-checkin .today-main { padding-top: 22px; }
   .celebrate { top: 30%; }
 }

@@ -177,8 +177,11 @@ export function createAuthView({ mode, landAfterSignIn }) {
           await signIn({ email: email.value.trim(), pin: pin.value });
         } catch (error) {
           landAfterSignIn(null);
-          if (error.code === 'invalid_credentials') pin.value = '';
           showServerError(error, { email, pin }, alert);
+          if (error.code === 'invalid_credentials') {
+            pin.value = '';
+            pin.control.focus();
+          }
         }
       });
     });

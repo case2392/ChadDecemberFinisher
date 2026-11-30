@@ -84,10 +84,34 @@ export function refreshState() {
 let lastTicket = 0;
 let appliedTicket = 0;
 
+// Remembers on this device that nobody is signed in, so the next visit can skip the
+// /api/me request that could only answer 401. It is a hint and nothing more: the session
+// itself lives in an HttpOnly cookie, and when the hint is missing the server is asked.
+const SESSION_HINT_KEY = 'df:session';
+const SIGNED_IN = 'active';
+const SIGNED_OUT = 'none';
+
+function readSessionHint() {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionHint(value) {
+  try {
+    localStorage.setItem(SESSION_HINT_KEY, value);
+  } catch {
+    // Storage can be unavailable (private browsing); the app then simply asks the server each time.
+  }
+}
+
 function applyMe(body, ticket) {
   if (ticket < appliedTicket) return;
   appliedTicket = ticket;
   store.me = body ? { user: body.user, checkins: body.checkins, uploads: body.uploads } : null;
+  writeSessionHint(body ? SIGNED_IN : SIGNED_OUT);
   notify();
 }
 
@@ -113,6 +137,18 @@ export async function refreshMe() {
     if (!isSignedOutError(error)) throw error;
   }
 }
+
+/** The start-up version of refreshMe: skipped when this device is known to be signed out. */
+export async function loadMe() {
+  if (readSessionHint() !== SIGNED_OUT) await refreshMe();
+}
+
+// Signing in or out in another tab of the same browser shows up here straight away.
+window.addEventListener('storage', (event) => {
+  if (event.key !== SESSION_HINT_KEY) return;
+  if (event.newValue === SIGNED_IN && !store.me) refreshMe().catch(() => {});
+  if (event.newValue === SIGNED_OUT && store.me) applyMe(null, ++lastTicket);
+});
 
 export const join = (fields) => meRequest(() => api('POST', '/api/join', { json: fields }));
 export const signIn = (fields) => meRequest(() => api('POST', '/api/login', { json: fields }));

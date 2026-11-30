@@ -23,6 +23,12 @@ function firstDayOf(me, settings) {
   return firstLogged && firstLogged < joined ? firstLogged : joined;
 }
 
+/** An email that, when it has to wrap, wraps after the @ rather than mid-word. */
+function breakableEmail(email) {
+  const at = email.lastIndexOf('@');
+  return at === -1 ? email : [email.slice(0, at + 1), el('wbr'), email.slice(at + 1)];
+}
+
 function missedSinceFirstCheckin(me, phase) {
   const logged = Object.keys(me.checkins).sort();
   if (logged.length === 0) return 0;
@@ -76,7 +82,7 @@ export function createMeView({ navigate, signOut }) {
   function renderIdentity({ user }) {
     fill(identSlot, el('div', { class: 'ident' },
       el('span', { class: 'avatar', 'aria-hidden': 'true' }, initialOf(user.name)),
-      el('div', { class: 'ident-text' }, el('strong', {}, user.name), el('span', {}, user.email)),
+      el('div', { class: 'ident-text' }, el('strong', {}, user.name), el('span', {}, breakableEmail(user.email))),
       el('button', { class: 'btn btn-ghost btn-compact', type: 'button', onclick: signOut }, 'Sign out')));
   }
 

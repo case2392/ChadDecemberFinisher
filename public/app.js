@@ -5,7 +5,7 @@
 import { createCheckinSaver } from './js/checkin-saver.js';
 import { el, fill, icon } from './js/dom.js';
 import { monthName, weekdayDate } from './js/format.js';
-import { now, refreshMe, refreshState, saveCheckin, signOut, store, subscribe } from './js/store.js';
+import { loadMe, now, refreshMe, refreshState, saveCheckin, signOut, store, subscribe } from './js/store.js';
 import { toast } from './js/toast.js';
 import { createAuthView } from './js/views/auth.js';
 import { createBoardView } from './js/views/board.js';
@@ -265,7 +265,7 @@ async function start() {
     retryButton.setAttribute('aria-busy', 'true');
   }
   let meError = null;
-  await Promise.all([refreshState(), refreshMe().catch((error) => { meError = error; })]);
+  await Promise.all([refreshState(), loadMe().catch((error) => { meError = error; })]);
   if (!store.state || meError) {
     showStartupError(store.refreshError ?? meError);
     return;

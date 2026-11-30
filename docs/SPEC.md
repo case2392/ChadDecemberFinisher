@@ -78,8 +78,12 @@ scripts/build-static.mjs    packs public/ into the Worker bundle (run by wrangle
 - The challenge **kicks off** at `kickoff_time` (local wall-clock time, default `15:00`)
   on `start_date` in the challenge timezone. That instant is the **kickoff**.
 - Phase: `before` (now < kickoff), `live` (now ≥ kickoff and today ≤ end), `after`
-  (today > end). `start_date` is still day 1 and a full scoring day even though it
-  begins at the kickoff; every other day runs midnight to midnight.
+  (today > end). The phase drives the elapsed ticker and nothing else.
+- **Check-ins open** at `checkin_open_time` (local wall-clock time, default `08:00`) on
+  `start_date` — deliberately earlier than the kickoff, so people can start logging on
+  the morning of day 1 while the official kickoff, and the ticker, come later that day.
+  Whether something can be logged depends on this instant, never on the phase.
+  `start_date` is day 1 and a full scoring day; every other day runs midnight to midnight.
 - **Challenge weeks** are 7-day blocks counted from `start_date`: days 1–7 are week 0,
   8–14 week 1, … (Dec 1–7, 8–14, 15–21, 22–28, 29–31). The last week may be short.
 - Activities belong to one of three tiers, each activity has its own `points`
@@ -95,9 +99,9 @@ scripts/build-static.mjs    packs public/ into the Worker bundle (run by wrangle
 - **Editable window**: a participant may create/edit check-ins for date `d` when `d` is a
   challenge day, `d ≤ today` and `d ≥ today − grace_days` (default `grace_days = 1`, so
   today and yesterday). This also lets the last day(s) be logged right after the
-  challenge ends. Outside the window → rejected. Nothing can be logged before the
-  kickoff (`not_started`), by participants or admins. Admins can edit any challenge
-  day ≤ today once the challenge has kicked off.
+  challenge ends. Outside the window → rejected. Nothing can be logged before check-ins
+  open (`not_started`), by participants or admins. Admins can edit any challenge
+  day ≤ today once check-ins have opened.
 - Weekly/monthly uniqueness is enforced on the server. When a save contains a weekly
   activity already logged on a *different* date in the same challenge week (or a monthly
   one already logged on any other date), that id is dropped from the save and reported
@@ -162,6 +166,10 @@ upload_chunks(upload_id INTEGER, seq INTEGER, data BLOB, PRIMARY KEY(upload_id, 
 
 ### Settings keys and defaults
 
+A key that is missing from the `settings` table reads as its default, so adding a
+setting never needs a migration (the production database was seeded before
+`checkin_open_time` existed).
+
 | key | default | notes |
 |---|---|---|
 | `title` | `"December Finisher"` | |
@@ -170,7 +178,8 @@ upload_chunks(upload_id INTEGER, seq INTEGER, data BLOB, PRIMARY KEY(upload_id, 
 | `tagline` | `"Join anytime. Finish strong."` | shown after the date range |
 | `why_text` | see below | "Why we do this"; plain text, blank line = new paragraph; hidden when empty |
 | `start_date` / `end_date` | `"2026-12-01"` / `"2026-12-31"` | end ≥ start, ≤ 62 days |
-| `kickoff_time` | `"15:00"` | `HH:MM`, 24-hour, local time on `start_date`; the elapsed ticker counts from here and check-ins open here |
+| `kickoff_time` | `"15:00"` | `HH:MM`, 24-hour, local time on `start_date`; the elapsed ticker counts from here |
+| `checkin_open_time` | `"08:00"` | `HH:MM`, 24-hour, local time on `start_date`; check-ins are accepted from here. May be before or after the kickoff |
 | `timezone` | `"America/Chicago"` | must be a valid IANA zone |
 | `grace_days` | `1` | integer 0–7 |
 | `registration_open` | `true` | |
@@ -283,20 +292,23 @@ When `TEST_MODE` is not `"1"` the header is ignored.
   "settings": {
     "title": "December Finisher", "subtitle": "2026", "eyebrow": "The Transformation Team",
     "tagline": "…", "why_text": "…", "start_date": "2026-12-01", "end_date": "2026-12-31",
-    "kickoff_time": "15:00", "timezone": "America/Chicago", "grace_days": 1,
+    "kickoff_time": "15:00", "checkin_open_time": "08:00", "timezone": "America/Chicago",
+    "grace_days": 1,
     "registration_open": true,
     "join_code_required": false, "announcement": ""
   },
   "phase": {
     "status": "live",                 // before | live | after
     "today": "2026-12-03",            // in challenge tz
-    "day_number": 3,                  // 1-based; 0 before kickoff; total_days after end
+    "day_number": 3,                  // 1-based by calendar date; 0 before start_date; total_days after end
     "total_days": 31,
     "week_index": 0,                  // of today, clamped to [0, weeks.length-1]
     "weeks": [ { "index": 0, "start": "2026-12-01", "end": "2026-12-07" } /* … */ ],
     "starts_at": "2026-12-01T21:00:00.000Z",   // the kickoff: UTC instant of kickoff_time on start_date
     "ends_at": "2027-01-01T06:00:00.000Z",     // UTC instant of local midnight after end_date
-    "editable_dates": ["2026-12-02", "2026-12-03"],  // ascending; [] before kickoff / after window
+    "checkins_open_at": "2026-12-01T14:00:00.000Z",  // UTC instant of checkin_open_time on start_date
+    "checkins_open": true,            // now ≥ checkins_open_at
+    "editable_dates": ["2026-12-02", "2026-12-03"],  // ascending; [] before check-ins open / after window
     "timezone_label": "Central Time"  // generic long name of the zone; falls back to the IANA id
   },
   "activities": [ { "id": 1, "tier": "daily", "label": "…", "points": 1, "sort": 1 } ],  // active only, by tier then sort
@@ -392,7 +404,8 @@ for that date. Returns the `GET /api/me` body plus
 `"saved": { "date": "…", "activities": [...], "points": n,
             "ignored": [ { "id": 23, "reason": "weekly_done" | "monthly_done" | "unknown" | "archived", "on": "2026-12-02" } ] }`.
 Duplicated ids are de-duplicated. Errors: `unauthenticated`, `bad_request` (bad date or
-body), `not_started` (before the kickoff), `closed` (date outside the editable window).
+body), `not_started` (before check-ins open; the message says when they open), `closed`
+(date outside the editable window).
 `ignored[].on` is present for the `*_done` reasons.
 
 `PUT /api/uploads?name=<url-encoded file name>` — body is the raw file,
@@ -477,10 +490,11 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
   that response. The elapsed ticker shows `now − starts_at`.
 - **Elapsed ticker** (in the hero): four tiles — DAYS, HRS, MIN, SEC — under the label
   "TIME ELAPSED", updating every second. There is no countdown anywhere in the product.
-  - `before`: the ticker is not shown; instead one static line, "Starts Tue, Dec 1 at
+  - `before`: the ticker is not shown; instead one static line, "Kicks off Tue, Dec 1 at
     3:00 PM Central Time" (format `starts_at` in `settings.timezone`, then
-    `timezone_label`). When the kickoff passes while the page is open, refetch state
-    and switch to the live ticker without a reload.
+    `timezone_label`), and once `checkins_open` a second short line, "Check-ins are
+    open." When the kickoff or the check-in opening passes while the page is open,
+    refetch state and update without a reload.
   - `live`: the ticker runs, with "Day N of 31" and a thin progress bar beneath it.
   - `after`: the ticker is frozen at `ends_at − starts_at` under the label
     "CHALLENGE COMPLETE".
@@ -501,8 +515,10 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      gets a brief celebration (respect `prefers-reduced-motion`). Points earned on that
      date are shown live. Entries reported in `saved.ignored` are un-ticked and
      explained in a toast.
-     States: before kickoff → the static "Starts … at …" line and a preview of the
-     activity list (not tappable); after the window closes → final results message.
+     States: before check-ins open → one static line, "Check-ins open Tue, Dec 1 at
+     8:00 AM Central Time" (from `checkins_open_at`), and a preview of the activity list
+     (not tappable); from then on the check-in works normally, including the hours
+     between the opening and the kickoff; after the window closes → final results message.
   2. **Leaderboard** (`#board`, default when signed out) — the hero: eyebrow, title +
      subtitle, the date range derived from the settings ("December 1–31") followed by the
      tagline, the elapsed ticker (see above), three stats (participants, check-ins
@@ -532,14 +548,15 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        message (no missed days since the first check-in) or "N missed days since you
        started — jump back in, every day you log counts."; after the end, a
        finished-strong message;
-     - a primary button to the check-in ("Check in for today"), or before the kickoff
-       the static "Check-ins open Tue, Dec 1 at 3:00 PM Central Time" line;
+     - a primary button to the check-in ("Check in for today"), or before check-ins
+       open the static "Check-ins open Tue, Dec 1 at 8:00 AM Central Time" line;
      - account settings, collapsed by default: edit name / email / optional goal / PIN.
      On later visits a signed-in person still lands on Today by default.
   4. **Rules** (`#rules`) — in this order:
      - **Why we do this** — `why_text`.
      - **How it works** — generated from live settings and scoring, never hard-coded:
-       when it runs ("December 1 at 3:00 PM Central Time through December 31");
+       when it runs ("December 1 through December 31. Check-ins open December 1 at
+       8:00 AM Central Time; kickoff is at 3:00 PM.");
        join anytime, even mid-month; adapt any activity to your ability; check in each
        day (`timezone_label`) and you can still fill in the previous `grace_days` day(s);
        "11 daily activities — 1 point each, every day"; "6 weekly activities — 3 points
@@ -656,6 +673,7 @@ cobalt for actions, display font for headings and numbers.
 - Unit tests (node:test) for pure logic: date math and timezone handling (including a
   DST-observing zone and a zone ahead of UTC), week indexing with a short last week,
   kickoff instant and phase on the start date (one minute before and at the kickoff),
+  check-in opening (one minute before and at it; opening before and after the kickoff),
   editable window, streak/best streak, ranking with ties and bonus points,
   scoring/max score, CSV quoting, the PDF writer (structure: header, xref offsets that
   actually point at their objects, page count grows with content, text escaping) and the
@@ -665,7 +683,8 @@ cobalt for actions, display font for headings and numbers.
   a fresh `--persist-to` directory and `X-Test-Now`) covering: join/login/logout, PIN
   lockout, name and email uniqueness, join code, check-in happy path, weekly/monthly
   uniqueness and `ignored`, editable window (today, yesterday, two days ago, future,
-  one minute before the kickoff vs at the kickoff, after end + grace), leaderboard order/ranks/streaks across days, bonus
+  one minute before check-ins open vs at the opening, between the opening and the
+  kickoff, after end + grace), leaderboard order/ranks/streaks across days, bonus
   points in score and rank, privacy (no email or PIN material in public payloads),
   CSRF/content-type guards, tracker downloads, uploads (type and size limits, per-user
   and total caps, a 5 MB random file round-trips byte-exact through admin download,

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>December Finisher</title>
+  <!-- Source of the PNG icons beside it: the favicon mark on a full-bleed square, kept inside
+       the central safe zone so launchers can mask it to a circle or a rounded square. -->
+  <rect width="64" height="64" fill="#17160f"/>
+  <g transform="translate(32 32) scale(0.9) translate(-32 -33)">
+    <path d="M17 29.5 27.5 40 47 18" fill="none" stroke="#f5f0e6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="15" y="47" width="34" height="5" rx="2.5" fill="#2438dc"/>
+  </g>
+</svg>

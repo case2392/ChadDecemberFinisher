@@ -211,7 +211,7 @@ export function openResetPin(userId) {
   const user = findUser(userId);
   const typed = h('input', {
     id: 'pin-typed', class: 'input pin-input', type: 'text', inputmode: 'numeric', autocomplete: 'off',
-    maxlength: 8, placeholder: '4 to 8 digits', 'aria-label': 'The PIN to set',
+    placeholder: '4 to 8 digits', 'aria-label': 'The PIN to set',
   });
   const choice = (value, label, detail, extra) => h('label', { class: 'choice' },
     h('input', { type: 'radio', name: 'pin-mode', value, checked: value === 'random' }),

@@ -72,7 +72,7 @@ function phaseBlock(data) {
 function stat(label, value, detail) {
   return h('div', null,
     h('dt', null, label),
-    h('dd', null, value, detail && h('small', null, detail)));
+    h('dd', null, value, detail && [' ', h('small', null, detail)]));
 }
 
 function statsRow({ stats, users, scoring }) {
