@@ -212,11 +212,17 @@ describe('the feed', () => {
 
 describe('phase and scoring', () => {
   test('the phase follows the clock: before the kickoff, live, and after the end', async () => {
+    const dayBefore = await getState(at('2026-11-30'));
+    assert.deepEqual(
+      [dayBefore.phase.status, dayBefore.phase.day_number, dayBefore.phase.checkins_open],
+      ['before', 0, false],
+    );
+
     const before = await getState(addMinutes(KICKOFF, -1));
     assert.equal(before.server_time, addMinutes(KICKOFF, -1));
     assert.deepEqual(
-      [before.phase.status, before.phase.today, before.phase.day_number, before.phase.week_index],
-      ['before', '2026-12-01', 0, 0],
+      [before.phase.status, before.phase.today, before.phase.day_number, before.phase.week_index, before.phase.checkins_open],
+      ['before', '2026-12-01', 1, 0, true],
     );
 
     const live = await getState(KICKOFF);
@@ -238,6 +244,8 @@ describe('phase and scoring', () => {
       ],
       starts_at: KICKOFF,
       ends_at: '2027-01-01T06:00:00.000Z',
+      checkins_open_at: CHECKINS_OPEN,
+      checkins_open: true,
       editable_dates: ['2026-12-15', '2026-12-16'],
       timezone_label: 'Central Time',
     });
@@ -251,11 +259,12 @@ describe('phase and scoring', () => {
   test('the state has exactly the documented sections and settings', async () => {
     const state = await getState();
     assert.deepEqual(Object.keys(state).sort(), [
-      'activities', 'feed', 'leaderboard', 'ok', 'phase', 'scoring', 'server_time', 'settings', 'stats',
+      'activities', 'feed', 'leaderboard', 'ok', 'phase', 'scoring', 'server_time', 'session_hint', 'settings', 'stats',
+      'upload_limits',
     ]);
     assert.deepEqual(Object.keys(state.settings).sort(), [
-      'announcement', 'end_date', 'eyebrow', 'grace_days', 'join_code_required', 'kickoff_time', 'registration_open',
-      'start_date', 'subtitle', 'tagline', 'timezone', 'title', 'why_text',
+      'announcement', 'checkin_open_time', 'end_date', 'eyebrow', 'grace_days', 'join_code_required', 'kickoff_time',
+      'registration_open', 'start_date', 'subtitle', 'tagline', 'timezone', 'title', 'why_text',
     ]);
     for (const [key, value] of Object.entries(CALENDAR)) assert.equal(state.settings[key], value, key);
     for (const activity of state.activities) {
@@ -267,12 +276,18 @@ describe('phase and scoring', () => {
     const { activities, scoring, phase } = await getState();
     const byTier = (tier) => activities.filter((activity) => activity.tier === tier);
     const pointsOf = (tier) => byTier(tier).reduce((sum, activity) => sum + activity.points, 0);
+    const parts = {
+      max_daily: pointsOf('daily') * phase.total_days,
+      max_weekly: pointsOf('weekly') * phase.weeks.length,
+      max_monthly: pointsOf('monthly'),
+    };
     assert.deepEqual(scoring, {
-      max_points: pointsOf('daily') * phase.total_days + pointsOf('weekly') * phase.weeks.length + pointsOf('monthly'),
+      max_points: parts.max_daily + parts.max_weekly + parts.max_monthly,
       daily_count: byTier('daily').length,
       weekly_count: byTier('weekly').length,
       monthly_count: byTier('monthly').length,
       daily_points_per_day: pointsOf('daily'),
+      ...parts,
     });
     // Listed by tier, then in the organizer's order.
     const tiers = activities.map((activity) => activity.tier);

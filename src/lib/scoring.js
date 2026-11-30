@@ -5,7 +5,12 @@ import { addDays } from './dates.js';
 
 export const TIERS = ['daily', 'weekly', 'monthly'];
 
-/** The `scoring` object of the API, from the activities that are currently active. */
+/**
+ * The `scoring` object of the API, from the activities that are currently active.
+ * The maximum is given with its three parts so the Rules page can show the working:
+ * every daily activity on every day, every weekly one in every challenge week (a short
+ * last week still counts as a week), and every monthly one once.
+ */
 export function buildScoring(activeActivities, totalDays, weekCount) {
   const count = { daily: 0, weekly: 0, monthly: 0 };
   const points = { daily: 0, weekly: 0, monthly: 0 };
@@ -13,12 +18,18 @@ export function buildScoring(activeActivities, totalDays, weekCount) {
     count[activity.tier] += 1;
     points[activity.tier] += activity.points;
   }
+  const maxDaily = points.daily * totalDays;
+  const maxWeekly = points.weekly * weekCount;
+  const maxMonthly = points.monthly;
   return {
-    max_points: points.daily * totalDays + points.weekly * weekCount + points.monthly,
+    max_points: maxDaily + maxWeekly + maxMonthly,
     daily_count: count.daily,
     weekly_count: count.weekly,
     monthly_count: count.monthly,
     daily_points_per_day: points.daily,
+    max_daily: maxDaily,
+    max_weekly: maxWeekly,
+    max_monthly: maxMonthly,
   };
 }
 

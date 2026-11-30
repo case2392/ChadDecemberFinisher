@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
-  addDays, buildWeeks, canonicalTimeZone, computePhase, dateInZone, describeDate, describeKickoff, describeTime,
-  diffDays, editableDates, instantInZone, isAdminEditable, isChallengeDay, isValidDate, isValidTime, kickoffInstant,
-  listDates, startOfDayInZone, timeZoneLabel, weekIndexOf,
+  addDays, buildWeeks, canonicalTimeZone, checkinsOpenInstant, computePhase, dateInZone, describeCheckinOpening,
+  describeDate, describeTime, diffDays, editableDates, instantInZone, isAdminEditable, isChallengeDay, isValidDate,
+  isValidTime, kickoffInstant, listDates, startOfDayInZone, timeZoneLabel, weekIndexOf,
 } from '../../src/lib/dates.js';
 
 const DECEMBER = {
-  start_date: '2026-12-01', end_date: '2026-12-31', kickoff_time: '15:00', timezone: 'America/Chicago', grace_days: 1,
+  start_date: '2026-12-01', end_date: '2026-12-31', kickoff_time: '15:00', checkin_open_time: '08:00',
+  timezone: 'America/Chicago', grace_days: 1,
 };
 const at = (iso) => Date.parse(iso);
 const startIso = (date, zone) => new Date(startOfDayInZone(date, zone)).toISOString();
@@ -299,9 +300,76 @@ describe('kickoff', () => {
     assert.equal(computePhase(march, at('2026-03-08T08:00:00Z')).status, 'live');
   });
 
-  test('describeKickoff writes it for a sentence', () => {
-    assert.equal(describeKickoff(DECEMBER), 'December 1 at 3:00 PM Central Time');
-    assert.equal(describeKickoff({ ...DECEMBER, kickoff_time: '09:30', timezone: 'UTC' }), 'December 1 at 9:30 AM UTC');
+  test('says nothing about check-ins: they have their own opening time', () => {
+    const early = { ...DECEMBER, kickoff_time: '06:00' };
+    assert.equal(computePhase(early, at('2026-12-01T12:00:00Z')).status, 'live');
+    assert.equal(computePhase(early, at('2026-12-01T12:00:00Z')).checkins_open, false);
+  });
+});
+
+describe('check-in opening', () => {
+  test('is the opening time on the start date in the challenge zone', () => {
+    assert.equal(new Date(checkinsOpenInstant(DECEMBER)).toISOString(), '2026-12-01T14:00:00.000Z');
+    assert.equal(new Date(checkinsOpenInstant({ ...DECEMBER, timezone: 'Asia/Tokyo' })).toISOString(), '2026-11-30T23:00:00.000Z');
+    assert.equal(computePhase(DECEMBER, at('2026-12-10T18:00:00Z')).checkins_open_at, '2026-12-01T14:00:00.000Z');
+  });
+
+  test('describeCheckinOpening writes it for a sentence', () => {
+    assert.equal(describeCheckinOpening(DECEMBER), 'December 1 at 8:00 AM Central Time');
+    assert.equal(
+      describeCheckinOpening({ ...DECEMBER, checkin_open_time: '09:30', timezone: 'UTC' }),
+      'December 1 at 9:30 AM UTC',
+    );
+  });
+
+  test('one minute before the opening nothing can be logged, although the start date is already day 1', () => {
+    const phase = computePhase(DECEMBER, at('2026-12-01T13:59:00Z'));
+    assert.equal(phase.checkins_open, false);
+    assert.deepEqual(phase.editable_dates, []);
+    assert.deepEqual([phase.status, phase.today, phase.day_number], ['before', '2026-12-01', 1]);
+    assert.equal(computePhase(DECEMBER, at('2026-12-01T13:59:59.999Z')).checkins_open, false);
+  });
+
+  test('at the opening the first day can be logged, hours before the kickoff', () => {
+    const phase = computePhase(DECEMBER, at('2026-12-01T14:00:00Z'));
+    assert.equal(phase.checkins_open, true);
+    assert.deepEqual(phase.editable_dates, ['2026-12-01']);
+    assert.deepEqual([phase.status, phase.day_number], ['before', 1]);
+
+    const justBeforeKickoff = computePhase(DECEMBER, at('2026-12-01T20:59:59Z'));
+    assert.deepEqual([justBeforeKickoff.status, justBeforeKickoff.checkins_open], ['before', true]);
+    assert.deepEqual(justBeforeKickoff.editable_dates, ['2026-12-01']);
+  });
+
+  test('an opening after the kickoff keeps check-ins shut while the challenge is already live', () => {
+    const lateOpening = { ...DECEMBER, kickoff_time: '09:00', checkin_open_time: '18:00' };
+    const between = computePhase(lateOpening, at('2026-12-01T20:00:00Z'));
+    assert.deepEqual([between.status, between.checkins_open, between.day_number], ['live', false, 1]);
+    assert.deepEqual(between.editable_dates, []);
+
+    const opened = computePhase(lateOpening, at('2026-12-02T00:00:00Z'));
+    assert.deepEqual([opened.status, opened.checkins_open], ['live', true]);
+    assert.deepEqual(opened.editable_dates, ['2026-12-01']);
+  });
+
+  test('an opening at the same minute as the kickoff opens both together', () => {
+    const together = { ...DECEMBER, checkin_open_time: DECEMBER.kickoff_time };
+    const minuteBefore = computePhase(together, at('2026-12-01T20:59:00Z'));
+    assert.deepEqual([minuteBefore.status, minuteBefore.checkins_open], ['before', false]);
+    const atKickoff = computePhase(together, at('2026-12-01T21:00:00Z'));
+    assert.deepEqual([atKickoff.status, atKickoff.checkins_open], ['live', true]);
+    assert.equal(atKickoff.checkins_open_at, atKickoff.starts_at);
+  });
+
+  test('an opening inside a spring-forward gap happens when the clocks land', () => {
+    const march = { ...DECEMBER, start_date: '2026-03-08', end_date: '2026-03-31', checkin_open_time: '02:30' };
+    assert.equal(computePhase(march, at('2026-03-08T07:59:59Z')).checkins_open, false);
+    assert.equal(computePhase(march, at('2026-03-08T08:00:00Z')).checkins_open, true);
+  });
+
+  test('stays open for good: through the challenge and after it', () => {
+    assert.equal(computePhase(DECEMBER, at('2026-12-20T03:00:00Z')).checkins_open, true);
+    assert.equal(computePhase(DECEMBER, at('2027-02-15T18:00:00Z')).checkins_open, true);
   });
 });
 
@@ -313,19 +381,20 @@ describe('phase', () => {
     assert.equal(phase.day_number, 0);
     assert.equal(phase.total_days, 31);
     assert.equal(phase.week_index, 0);
+    assert.equal(phase.checkins_open, false);
     assert.deepEqual(phase.editable_dates, []);
     assert.equal(phase.starts_at, '2026-12-01T21:00:00.000Z');
     assert.equal(phase.ends_at, '2027-01-01T06:00:00.000Z');
+    assert.equal(phase.checkins_open_at, '2026-12-01T14:00:00.000Z');
     assert.equal(phase.timezone_label, 'Central Time');
   });
 
-  test('on the start date, one minute before the kickoff nothing is open yet', () => {
+  test('on the start date, one minute before the kickoff the status is still "before"', () => {
     const phase = computePhase(DECEMBER, at('2026-12-01T20:59:00Z'));
     assert.equal(phase.status, 'before');
     assert.equal(phase.today, '2026-12-01');
-    assert.equal(phase.day_number, 0);
+    assert.equal(phase.day_number, 1);
     assert.equal(phase.week_index, 0);
-    assert.deepEqual(phase.editable_dates, []);
     assert.equal(computePhase(DECEMBER, at('2026-12-01T20:59:59.999Z')).status, 'before');
   });
 
@@ -338,13 +407,18 @@ describe('phase', () => {
     assert.equal(phase.starts_at, '2026-12-01T21:00:00.000Z');
   });
 
-  test('a midnight kickoff opens the challenge with the start date itself', () => {
+  test('a midnight kickoff starts the challenge with the start date itself', () => {
     const midnight = { ...DECEMBER, kickoff_time: '00:00' };
     assert.equal(computePhase(midnight, at('2026-12-01T05:59:59Z')).status, 'before');
     const first = computePhase(midnight, at('2026-12-01T06:00:00Z'));
     assert.equal(first.status, 'live');
     assert.equal(first.day_number, 1);
     assert.equal(first.starts_at, '2026-12-01T06:00:00.000Z');
+  });
+
+  test('the day number follows the calendar: 0 until the start date begins, whatever the kickoff time', () => {
+    assert.equal(computePhase(DECEMBER, at('2026-12-01T05:59:59Z')).day_number, 0);
+    assert.equal(computePhase(DECEMBER, at('2026-12-01T06:00:00Z')).day_number, 1);
   });
 
   test('every day after the first runs midnight to midnight', () => {

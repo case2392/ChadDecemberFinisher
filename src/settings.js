@@ -36,6 +36,7 @@ export function publicSettings(settings) {
     start_date: settings.start_date,
     end_date: settings.end_date,
     kickoff_time: settings.kickoff_time,
+    checkin_open_time: settings.checkin_open_time,
     timezone: settings.timezone,
     grace_days: settings.grace_days,
     registration_open: settings.registration_open,

@@ -190,7 +190,8 @@ describe('settings', () => {
   test('every editable key accepts a sensible value', () => {
     const all = {
       title: 'T', subtitle: '2027', eyebrow: 'Team', tagline: 'Go', why_text: 'Because.',
-      start_date: '2026-12-01', end_date: '2026-12-31', kickoff_time: '06:30', timezone: 'Europe/London',
+      start_date: '2026-12-01', end_date: '2026-12-31', kickoff_time: '06:30', checkin_open_time: '05:00',
+      timezone: 'Europe/London',
       grace_days: 0, registration_open: false, join_code: 'abc', announcement: 'Hi', max_participants: 25,
     };
     assert.deepEqual(patch(all), all);
@@ -199,11 +200,19 @@ describe('settings', () => {
     assert.deepEqual(Object.keys(all).sort(), editable.sort());
   });
 
-  test('kickoff time is a 24-hour HH:MM time', () => {
-    assert.equal(patch({ kickoff_time: '00:00' }).kickoff_time, '00:00');
-    assert.equal(patch({ kickoff_time: '23:59' }).kickoff_time, '23:59');
-    for (const bad of ['3:00 PM', '24:00', '15:60', '9:00', '1500', '', null, 15]) {
-      assertInvalid(() => patch({ kickoff_time: bad }), 'kickoff_time');
+  test('the kickoff time and the check-in opening time are 24-hour HH:MM times', () => {
+    for (const key of ['kickoff_time', 'checkin_open_time']) {
+      assert.equal(patch({ [key]: '00:00' })[key], '00:00');
+      assert.equal(patch({ [key]: '23:59' })[key], '23:59');
+      for (const bad of ['3:00 PM', '24:00', '15:60', '9:00', '1500', '', null, 15]) {
+        assertInvalid(() => patch({ [key]: bad }), key);
+      }
+    }
+  });
+
+  test('check-ins may open before, at or after the kickoff', () => {
+    for (const time of ['08:00', '15:00', '19:30']) {
+      assert.equal(patch({ kickoff_time: '15:00', checkin_open_time: time }).checkin_open_time, time);
     }
   });
 

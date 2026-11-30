@@ -24,10 +24,12 @@ export const CALENDAR = {
   start_date: '2026-12-01',
   end_date: '2026-12-31',
   kickoff_time: '15:00',
+  checkin_open_time: '08:00',
   timezone: 'America/Chicago',
   grace_days: 1,
 };
 export const KICKOFF = '2026-12-01T21:00:00.000Z';
+export const CHECKINS_OPEN = '2026-12-01T14:00:00.000Z';
 
 /** The instant at which a clock in the challenge zone reads `time` on `date`. */
 export function at(date, time = '12:00') {
@@ -231,16 +233,26 @@ export async function restoreDefaults(admin) {
  * is an organizer client once the tests run. `setUp(admin)` is for whatever else the
  * file needs in place first; it runs inside the same hook because node:test does not
  * wait for one file-level hook before starting the next.
+ *
+ * For the same reason the clean-up waits for the preparation itself: when a name filter
+ * leaves a file with no tests to run, node:test starts both hooks together, and two
+ * overlapping resets would trip over each other.
  */
 export function useTestChallenge(setUp = async () => {}) {
   const context = { admin: null };
-  before(async () => {
-    context.admin = await adminClient();
-    await restoreDefaults(context.admin);
-    expectOk(await context.admin.put('/api/admin/settings', CALENDAR));
-    await setUp(context.admin);
+  let prepared = Promise.resolve();
+  before(() => {
+    prepared = (async () => {
+      context.admin = await adminClient();
+      await restoreDefaults(context.admin);
+      expectOk(await context.admin.put('/api/admin/settings', CALENDAR));
+      await setUp(context.admin);
+    })();
+    return prepared;
   });
   after(async () => {
+    // A failed preparation is reported by its own hook; the clean-up still has to run.
+    await prepared.catch(() => {});
     await restoreDefaults(await adminClient());
   });
   return context;

@@ -24,8 +24,9 @@ export class HttpError extends Error {
 }
 
 export const badRequest = (message, field) => new HttpError(400, 'bad_request', message, { field });
-export const unauthenticated = (message = 'Please sign in to continue.') => new HttpError(401, 'unauthenticated', message);
-export const invalidCredentials = (message) => new HttpError(401, 'invalid_credentials', message);
+export const unauthenticated = (message = 'Please sign in to continue.', headers = undefined) =>
+  new HttpError(401, 'unauthenticated', message, { headers });
+export const invalidCredentials = (message, field) => new HttpError(401, 'invalid_credentials', message, { field });
 export const forbidden = (message) => new HttpError(403, 'forbidden', message);
 export const notFound = (message = "We couldn't find that.") => new HttpError(404, 'not_found', message);
 export const conflict = (message) => new HttpError(409, 'conflict', message);

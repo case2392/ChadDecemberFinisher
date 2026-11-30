@@ -8,6 +8,11 @@ export const MAX_TOTAL_UPLOAD_BYTES = 300 * 1024 * 1024;
 export const UPLOAD_CHUNK_BYTES = 256 * 1024;
 export const ALLOWED_EXTENSIONS = ['pdf', 'xlsx', 'xls', 'csv', 'numbers', 'jpg', 'jpeg', 'png', 'heic', 'webp'];
 
+/** The limits as the API publishes them, so the app can explain a refusal before sending anything. */
+export function uploadLimits() {
+  return { max_bytes: MAX_UPLOAD_BYTES, max_files: MAX_UPLOADS_PER_USER, extensions: ALLOWED_EXTENSIONS };
+}
+
 const MAX_FILE_NAME_LENGTH = 120;
 const CONTROL_CHARACTERS = /\p{Cc}/gu;
 

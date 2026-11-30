@@ -44,11 +44,20 @@ describe('settings shapes', () => {
     assert.equal('schema_version' in settings, false);
   });
 
+  test('a setting that has no row yet reads as its default, so a new setting needs no migration', () => {
+    const storedBeforeTheSettingExisted = Object.entries(DEFAULT_SETTINGS)
+      .filter(([key]) => key !== 'checkin_open_time')
+      .map(([key, value]) => ({ key, value: JSON.stringify(value) }));
+    const settings = parseSettings(storedBeforeTheSettingExisted);
+    assert.equal(settings.checkin_open_time, DEFAULT_SETTINGS.checkin_open_time);
+    assert.deepEqual(parseSettings([]), DEFAULT_SETTINGS);
+  });
+
   test('public settings reveal whether a join code is needed but never the code', () => {
     const open = publicSettings(DEFAULT_SETTINGS);
     assert.deepEqual(Object.keys(open), [
-      'title', 'subtitle', 'eyebrow', 'tagline', 'why_text', 'start_date', 'end_date', 'kickoff_time', 'timezone',
-      'grace_days', 'registration_open', 'join_code_required', 'announcement',
+      'title', 'subtitle', 'eyebrow', 'tagline', 'why_text', 'start_date', 'end_date', 'kickoff_time',
+      'checkin_open_time', 'timezone', 'grace_days', 'registration_open', 'join_code_required', 'announcement',
     ]);
     for (const key of Object.keys(open).filter((name) => name !== 'join_code_required')) {
       assert.deepEqual(open[key], DEFAULT_SETTINGS[key], key);

@@ -212,46 +212,61 @@ export function editableDates({ start_date, end_date, grace_days }, today) {
   return first <= last ? listDates(first, last) : [];
 }
 
-/** Admins may correct any challenge day that has already begun. */
+/** Admins may correct any challenge day up to today. */
 export function isAdminEditable(date, settings, today) {
   return isChallengeDay(date, settings) && date <= today;
 }
 
-/** The kickoff: the instant the challenge opens, `kickoff_time` on `start_date` in the challenge zone. */
+/** The kickoff: the instant the elapsed ticker starts, `kickoff_time` on `start_date` in the challenge zone. */
 export function kickoffInstant({ start_date, kickoff_time, timezone }) {
   return instantInZone(start_date, kickoff_time, timezone);
 }
 
-/** "December 1 at 3:00 PM Central Time" — when check-ins open, for messages shown to people. */
-export function describeKickoff({ start_date, kickoff_time, timezone }) {
-  return `${describeDate(start_date)} at ${describeTime(kickoff_time)} ${timeZoneLabel(timezone)}`;
+/**
+ * When check-ins open: `checkin_open_time` on `start_date` in the challenge zone. It is
+ * its own instant, normally earlier in the day than the kickoff, so people can log from
+ * the morning of day 1.
+ */
+export function checkinsOpenInstant({ start_date, checkin_open_time, timezone }) {
+  return instantInZone(start_date, checkin_open_time, timezone);
+}
+
+/** "December 1 at 8:00 AM Central Time" — when check-ins open, for messages shown to people. */
+export function describeCheckinOpening({ start_date, checkin_open_time, timezone }) {
+  return `${describeDate(start_date)} at ${describeTime(checkin_open_time)} ${timeZoneLabel(timezone)}`;
 }
 
 /**
- * The `phase` object of the API: where "now" sits relative to the challenge. Nothing
- * is open before the kickoff, even though the start date is a full scoring day.
+ * The `phase` object of the API: where "now" sits relative to the challenge.
+ *
+ * Two instants on the start date matter and they are independent. The kickoff decides
+ * the status (and with it the elapsed ticker). The check-in opening decides whether
+ * anything can be logged. Day numbers simply follow the calendar.
  */
 export function computePhase(settings, nowMs) {
   const { start_date: startDate, end_date: endDate, timezone } = settings;
   const kickoff = kickoffInstant(settings);
-  const started = nowMs >= kickoff;
+  const checkinsOpenAt = checkinsOpenInstant(settings);
+  const checkinsOpen = nowMs >= checkinsOpenAt;
   const today = dateInZone(nowMs, timezone);
   const totalDays = diffDays(endDate, startDate) + 1;
   const weeks = buildWeeks(startDate, endDate);
 
   let status = 'before';
-  if (started) status = today > endDate ? 'after' : 'live';
+  if (nowMs >= kickoff) status = today > endDate ? 'after' : 'live';
 
   return {
     status,
     today,
-    day_number: started ? Math.min(Math.max(diffDays(today, startDate) + 1, 1), totalDays) : 0,
+    day_number: Math.min(Math.max(diffDays(today, startDate) + 1, 0), totalDays),
     total_days: totalDays,
     week_index: Math.min(Math.max(weekIndexOf(today, startDate), 0), weeks.length - 1),
     weeks,
     starts_at: new Date(kickoff).toISOString(),
     ends_at: new Date(startOfDayInZone(addDays(endDate, 1), timezone)).toISOString(),
-    editable_dates: started ? editableDates(settings, today) : [],
+    checkins_open_at: new Date(checkinsOpenAt).toISOString(),
+    checkins_open: checkinsOpen,
+    editable_dates: checkinsOpen ? editableDates(settings, today) : [],
     timezone_label: timeZoneLabel(timezone),
   };
 }

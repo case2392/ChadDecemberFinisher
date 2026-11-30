@@ -2,18 +2,19 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
-  adminPasswordSource, assertAdminConfigured, assertLiveSession, expiredCookie, hashForStorage, isAdminPassword,
-  prepareSession, unknownEmailError,
+  adminPasswordSource, assertAdminConfigured, assertLiveSession, expiredCookie, hasSessionCookie, hashForStorage,
+  isAdminPassword, prepareSession, unknownEmailError,
 } from '../../src/auth.js';
 import { hashToken, verifySecret } from '../../src/crypto.js';
 
 const NOW = Date.parse('2026-12-10T18:00:00Z');
 
 /** The parts of a request context the functions under test read. */
-function context({ env = {}, secure = true } = {}) {
+function context({ env = {}, secure = true, cookie = null } = {}) {
   const statements = [];
   const db = { prepare: (sql) => ({ bind: (...values) => { statements.push({ sql, values }); return { sql, values }; } }) };
-  return { env, db, statements, now: NOW, nowIso: new Date(NOW).toISOString(), secure, pepper: env.PIN_PEPPER ?? '' };
+  const request = new Request('https://example.test/api/me', { headers: cookie ? { Cookie: cookie } : {} });
+  return { env, db, statements, request, now: NOW, nowIso: new Date(NOW).toISOString(), secure, pepper: env.PIN_PEPPER ?? '' };
 }
 
 describe('the organizer password', () => {
@@ -78,6 +79,20 @@ describe('sessions', () => {
     for (const [row, expiresAt] of [[{ id: 1 }, '2026-12-10T18:00:00.000Z'], [{ id: 1 }, '2026-12-01T00:00:00.000Z'], [undefined, undefined]]) {
       assert.throws(() => assertLiveSession(ctx, row, expiresAt), { status: 401, code: 'unauthenticated' });
     }
+  });
+
+  test('a session that has ended answers 401 and tells the browser to drop its cookie', () => {
+    assert.throws(() => assertLiveSession(context(), undefined, undefined), (error) => {
+      assert.deepEqual(error.headers, { 'Set-Cookie': 'df_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0; Secure' });
+      return true;
+    });
+  });
+
+  test('hasSessionCookie only says whether a cookie of that kind was sent', () => {
+    assert.equal(hasSessionCookie(context(), 'user'), false);
+    assert.equal(hasSessionCookie(context({ cookie: 'theme=dark; df_admin=abc' }), 'user'), false);
+    assert.equal(hasSessionCookie(context({ cookie: 'theme=dark; df_session=anything-at-all' }), 'user'), true);
+    assert.equal(hasSessionCookie(context({ cookie: 'df_admin=abc' }), 'admin'), true);
   });
 
   test('signing out sends a cookie that expires at once', () => {

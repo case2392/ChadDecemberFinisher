@@ -62,9 +62,19 @@ export async function endSession(ctx, kind) {
   }
 }
 
-/** Throws 401 unless `row` is a session that exists and has not expired. */
+/** True when the request carries a session cookie of this kind. Says nothing about whether it is still valid. */
+export function hasSessionCookie(ctx, kind) {
+  return readCookie(ctx.request, SESSIONS[kind].cookie) !== null;
+}
+
+/** A 401 that also tells the browser to drop the cookie that no longer maps to a session. */
+function staleSession(ctx, kind, message) {
+  return unauthenticated(message, { 'Set-Cookie': expiredCookie(ctx, kind) });
+}
+
+/** Throws 401 unless `row` is a participant session that exists and has not expired. */
 export function assertLiveSession(ctx, row, expiresAt) {
-  if (!row || expiresAt <= ctx.nowIso) throw unauthenticated();
+  if (!row || expiresAt <= ctx.nowIso) throw staleSession(ctx, 'user');
 }
 
 /** The signed-in participant (with rank), or a 401. */
@@ -85,7 +95,7 @@ export async function requireAdmin(ctx) {
     .prepare("SELECT expires_at FROM sessions WHERE token_hash = ? AND kind = 'admin'")
     .bind(tokenHash)
     .first();
-  if (!session || session.expires_at <= ctx.nowIso) throw unauthenticated(message);
+  if (!session || session.expires_at <= ctx.nowIso) throw staleSession(ctx, 'admin', message);
   return tokenHash;
 }
 
@@ -137,8 +147,11 @@ export function hashForStorage(ctx, secret) {
  * Throws `locked` while the account is locked, and `invalid_credentials` on a wrong PIN;
  * the fifth wrong PIN in a row locks the account. The counter update is a single
  * statement so parallel guesses cannot slip past the limit.
+ *
+ * `wrongPin` words the refusal: `message`, and the `field` of the form it belongs to
+ * (sign-in names no field, because a wrong PIN and an unknown email must look the same).
  */
-export async function assertPin(ctx, account, pin, wrongPinMessage = WRONG_PIN_MESSAGE) {
+export async function assertPin(ctx, account, pin, wrongPin = { message: WRONG_PIN_MESSAGE }) {
   if (account.locked_until !== null && account.locked_until > ctx.nowIso) {
     throw lockedError(account.locked_until, ctx.now);
   }
@@ -158,7 +171,7 @@ export async function assertPin(ctx, account, pin, wrongPinMessage = WRONG_PIN_M
   if (updated && updated.locked_until !== null && updated.locked_until > ctx.nowIso) {
     throw lockedError(updated.locked_until, ctx.now);
   }
-  throw invalidCredentials(wrongPinMessage);
+  throw invalidCredentials(wrongPin.message, wrongPin.field);
 }
 
 /**

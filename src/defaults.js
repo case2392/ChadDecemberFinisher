@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
   start_date: '2026-12-01',
   end_date: '2026-12-31',
   kickoff_time: '15:00',
+  checkin_open_time: '08:00',
   timezone: 'America/Chicago',
   grace_days: 1,
   registration_open: true,

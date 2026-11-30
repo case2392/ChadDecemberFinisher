@@ -163,7 +163,7 @@ async function pinChange(ctx, userId, body) {
     .prepare('SELECT id, pin_hash, pin_salt, locked_until FROM users WHERE id = ?')
     .bind(userId)
     .first();
-  await assertPin(ctx, account, body.current_pin, "Your current PIN isn't right.");
+  await assertPin(ctx, account, body.current_pin, { message: "Your current PIN isn't right.", field: 'current_pin' });
   const { salt, hash } = await hashForStorage(ctx, newPin);
   return { pin_hash: hash, pin_salt: salt, failed_logins: 0, locked_until: null };
 }

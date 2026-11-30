@@ -1,9 +1,14 @@
 # Security headers for every static file, and a long cache lifetime for the fonts.
 # Other files keep the default "revalidate on every visit" policy, so a new deploy
 # shows up immediately without any cache-busting file names.
+#
+# The only two foreign origins in the policy belong to Cloudflare Web Analytics. On the
+# production domain Cloudflare's edge adds its beacon script to every page
+# (static.cloudflareinsights.com) and the script reports to cloudflareinsights.com;
+# without them the browser would block it and log a policy error on every page view.
 
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
 

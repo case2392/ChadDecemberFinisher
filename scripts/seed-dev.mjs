@@ -9,7 +9,7 @@
 // script travels through the challenge day by day with the X-Test-Now header. It
 // refuses to talk to anything that is not this computer.
 
-import { addDays, diffDays, instantInZone, isValidDate, kickoffInstant, listDates } from '../src/lib/dates.js';
+import { addDays, checkinsOpenInstant, diffDays, instantInZone, isValidDate, listDates } from '../src/lib/dates.js';
 
 const PIN = '1234';
 const DEFAULT_USERS = 24;
@@ -206,11 +206,11 @@ async function main() {
     fail(`--through must be a challenge day (${settings.start_date} to ${settings.end_date}).`);
   }
 
-  const kickoff = kickoffInstant(settings);
+  const checkinsOpenAt = checkinsOpenInstant(settings);
   const dates = listDates(settings.start_date, through);
   const weeks = phase.weeks.filter((week) => week.start <= through);
-  // Each day is logged in the evening, which on the first day must also be after the kickoff.
-  const evening = (date) => Math.max(instantInZone(date, '20:00', settings.timezone), kickoff + MINUTE_MS);
+  // Each day is logged in the evening, which on the first day must also be after check-ins open.
+  const evening = (date) => Math.max(instantInZone(date, '20:00', settings.timezone), checkinsOpenAt + MINUTE_MS);
   const asOf = evening(through) + 60 * MINUTE_MS;
 
   const random = randomSource(20261201);

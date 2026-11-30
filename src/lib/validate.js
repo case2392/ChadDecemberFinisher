@@ -228,9 +228,9 @@ function cleanDateSetting(key, label, value) {
   return value;
 }
 
-function cleanKickoffTime(value) {
+function cleanTimeSetting(key, label, value) {
   if (!isValidTime(value)) {
-    throw new ValidationError('kickoff_time', 'Kickoff time must be a 24-hour time written as HH:MM, for example 15:00.');
+    throw new ValidationError(key, `${label} must be a 24-hour time written as HH:MM, for example 15:00.`);
   }
   return value;
 }
@@ -248,7 +248,8 @@ function cleanSetting(key, value) {
   switch (key) {
     case 'start_date': return cleanDateSetting(key, 'Start date', value);
     case 'end_date': return cleanDateSetting(key, 'End date', value);
-    case 'kickoff_time': return cleanKickoffTime(value);
+    case 'kickoff_time': return cleanTimeSetting(key, 'Kickoff time', value);
+    case 'checkin_open_time': return cleanTimeSetting(key, 'The time check-ins open', value);
     case 'timezone': return cleanTimeZoneSetting(value);
     case 'grace_days': return wholeNumber(key, 'Grace days', value, 0, 7);
     case 'max_participants': return wholeNumber(key, 'Maximum participants', value, 1, 2000);

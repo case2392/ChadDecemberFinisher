@@ -12,7 +12,9 @@ panel. If you must deviate, say so explicitly in your final report.
 
 1. a hero (title, a running **time-elapsed ticker** counting up from the kickoff — the
    organizer explicitly does not want a countdown — day progress, three live stats,
-   buttons to Join / Check in, Leaderboard and Rules) and a "Why we do this" section;
+   buttons to Join / Check in, Leaderboard and Rules), the team's logo in a band under
+   the hero and scrolling in a strip at the bottom of the page, and a "Why we do this"
+   section;
 2. join / sign in, which becomes "Me" once signed in;
 3. the daily check-in;
 4. the live leaderboard;
@@ -583,6 +585,25 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        progress, success and the server's error message) and the list of the
        participant's uploaded files with size, date and a delete button. Signed-out
        visitors see "Join or sign in to upload" instead of the control.
+- **The team's logo** (`public/brand/invictus.svg`, a single-colour vector) appears in
+  exactly two places, both on the Leaderboard (home) view, the way the organizer's
+  reference site places a logo — but with **no caption of any kind** (it is not a
+  sponsor; never write "sponsor", "presented by" or similar):
+  1. **Logo band** — directly under the hero (after the buttons), before "Why we do
+     this" / the leaderboard: a full-width band in the scoreboard ink fill
+     (`background: var(--text)`) with the logo centred in paper colour, about 96 px tall
+     on a phone and up to 128 px on desktop, with generous padding above and below.
+  2. **Logo marquee** — the very last thing on the view, after the feed: a strip of the
+     logo repeated in a row (ink on paper, about 48 px tall, generously spaced, a
+     hairline rule above), drifting slowly and continuously from right to left in a
+     seamless loop, with both edges fading out. It pauses on hover and on keyboard
+     focus within it, does not move at all under `prefers-reduced-motion: reduce` (show a
+     static centred row instead), never causes horizontal page scrolling, and is clear
+     of the fixed tab bar.
+  Render the logo with a CSS mask (`mask` / `-webkit-mask` with the SVG as the image and
+  `background: currentColor`) so the one file can be tinted from the tokens in both
+  places. The band's logo has the accessible name "Invictus"; the marquee is decorative
+  (`aria-hidden="true"`). The logo does not appear in the admin panel.
 - **Join / sign in** — shown in place of Today and Me when signed out, and as a call to
   action on the leaderboard. Two tabs: "I'm new" and "I've joined".
   Join: display name ("shown on the leaderboard"), email ("never shown publicly — only

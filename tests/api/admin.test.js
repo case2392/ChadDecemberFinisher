@@ -6,8 +6,8 @@ import { describe, test } from 'node:test';
 
 import { DEFAULT_POINTS } from '../../src/defaults.js';
 import {
-  ADMIN_PASSWORD, CALENDAR, Client, EDITABLE_DEFAULTS, KICKOFF, addActivity, addMinutes, adminClient, at, expectError,
-  expectOk, getState, joinParticipant, uniquePerson, useTestChallenge,
+  ADMIN_PASSWORD, CALENDAR, CHECKINS_OPEN, Client, EDITABLE_DEFAULTS, KICKOFF, addActivity, addMinutes, adminClient, at,
+  expectError, expectOk, getState, joinParticipant, uniquePerson, useTestChallenge,
 } from './helpers.js';
 
 const act = {};
@@ -158,6 +158,7 @@ describe('settings', () => {
       [{ start_date: '2026-02-30' }, 'start_date'], [{ end_date: '31/12/2026' }, 'end_date'],
       [{ end_date: '2026-11-30' }, 'end_date'], [{ start_date: '2026-10-01' }, 'end_date'],
       [{ kickoff_time: '3pm' }, 'kickoff_time'], [{ kickoff_time: '24:00' }, 'kickoff_time'],
+      [{ checkin_open_time: '8am' }, 'checkin_open_time'], [{ checkin_open_time: '08:60' }, 'checkin_open_time'],
       [{ timezone: 'Central Time' }, 'timezone'], [{ timezone: '-06:00' }, 'timezone'],
       [{ grace_days: 8 }, 'grace_days'], [{ grace_days: -1 }, 'grace_days'], [{ grace_days: 1.5 }, 'grace_days'],
       [{ registration_open: 'yes' }, 'registration_open'], [{ max_participants: 0 }, 'max_participants'],
@@ -173,15 +174,21 @@ describe('settings', () => {
     assert.deepEqual((await overview()).settings, { ...EDITABLE_DEFAULTS, ...CALENDAR, join_code_required: false });
   });
 
-  test('the kickoff time and timezone move the kickoff instant', async (t) => {
+  test('the kickoff time, the check-in opening time and the timezone move their instants', async (t) => {
     t.after(() => put(CALENDAR));
-    assert.equal((await getState()).phase.starts_at, KICKOFF);
-    assert.equal(expectOk(await put({ kickoff_time: '06:30' })).phase.starts_at, '2026-12-01T12:30:00.000Z');
+    const before = (await getState()).phase;
+    assert.deepEqual([before.starts_at, before.checkins_open_at], [KICKOFF, CHECKINS_OPEN]);
+
+    const earlierKickoff = expectOk(await put({ kickoff_time: '06:30' })).phase;
+    assert.deepEqual([earlierKickoff.starts_at, earlierKickoff.checkins_open_at], ['2026-12-01T12:30:00.000Z', CHECKINS_OPEN]);
+    const laterOpening = expectOk(await put({ checkin_open_time: '09:15' })).phase;
+    assert.deepEqual([laterOpening.starts_at, laterOpening.checkins_open_at], ['2026-12-01T12:30:00.000Z', '2026-12-01T15:15:00.000Z']);
+
     const tokyo = expectOk(await put({ timezone: 'asia/tokyo' }));
     assert.equal(tokyo.settings.timezone, 'Asia/Tokyo');
     assert.deepEqual(
-      [tokyo.phase.starts_at, tokyo.phase.ends_at, tokyo.phase.timezone_label],
-      ['2026-11-30T21:30:00.000Z', '2026-12-31T15:00:00.000Z', 'Japan Standard Time'],
+      [tokyo.phase.starts_at, tokyo.phase.checkins_open_at, tokyo.phase.ends_at, tokyo.phase.timezone_label],
+      ['2026-11-30T21:30:00.000Z', '2026-12-01T00:15:00.000Z', '2026-12-31T15:00:00.000Z', 'Japan Standard Time'],
     );
   });
 
@@ -487,11 +494,12 @@ describe('correcting check-ins', () => {
     assert.equal(emptied.user.points, 3);
   });
 
-  test('not even the organizer can log anything before the kickoff', async () => {
+  test('not even the organizer can log anything before check-ins open', async () => {
     const person = await joinParticipant({ label: 'Tooearly', now: at('2026-11-28') });
-    const early = await adminClient({ now: addMinutes(KICKOFF, -1) });
-    assert.match(expectError(await adminSave(early, person.id, '2026-12-01', [act.dailyA.id]), 403, 'not_started').message, /3:00 PM/);
-    expectOk(await adminSave(await adminClient({ now: KICKOFF }), person.id, '2026-12-01', [act.dailyA.id]));
+    const early = await adminClient({ now: addMinutes(CHECKINS_OPEN, -1) });
+    assert.match(expectError(await adminSave(early, person.id, '2026-12-01', [act.dailyA.id]), 403, 'not_started').message, /8:00 AM/);
+    // From the opening on, hours before the kickoff, the first day can be corrected.
+    expectOk(await adminSave(await adminClient({ now: CHECKINS_OPEN }), person.id, '2026-12-01', [act.dailyA.id]));
     // After the end every day of the challenge stays open to the organizer.
     expectOk(await adminSave(await adminClient({ now: at('2027-02-01') }), person.id, '2026-12-31', [act.dailyA.id]));
   });

@@ -1,47 +1,95 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { DEFAULT_ACTIVITIES } from '../../src/defaults.js';
+import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from '../../src/defaults.js';
+import { buildWeeks, computePhase } from '../../src/lib/dates.js';
 import { buildScoring, currentStreak, rankUsers, scoreOf, streakAnchor } from '../../src/lib/scoring.js';
+
+const partsOf = ({ max_daily: daily, max_weekly: weekly, max_monthly: monthly }) => [daily, weekly, monthly];
+const sum = (numbers) => numbers.reduce((total, number) => total + number, 0);
 
 describe('max score', () => {
   test('the default activities: every daily each day, every weekly each week, every monthly once', () => {
     const ofTier = (tier) => DEFAULT_ACTIVITIES.filter((activity) => activity.tier === tier);
-    const pointsOf = (tier) => ofTier(tier).reduce((sum, activity) => sum + activity.points, 0);
+    const pointsOf = (tier) => sum(ofTier(tier).map((activity) => activity.points));
     const days = 31;
     const weeks = 5;
-    assert.deepEqual(buildScoring(DEFAULT_ACTIVITIES, days, weeks), {
+    const scoring = buildScoring(DEFAULT_ACTIVITIES, days, weeks);
+    assert.deepEqual(scoring, {
       max_points: pointsOf('daily') * days + pointsOf('weekly') * weeks + pointsOf('monthly'),
       daily_count: ofTier('daily').length,
       weekly_count: ofTier('weekly').length,
       monthly_count: ofTier('monthly').length,
       daily_points_per_day: pointsOf('daily'),
+      max_daily: pointsOf('daily') * days,
+      max_weekly: pointsOf('weekly') * weeks,
+      max_monthly: pointsOf('monthly'),
     });
+    assert.equal(sum(partsOf(scoring)), scoring.max_points);
   });
 
-  test('each tier is multiplied by how often it can count', () => {
+  test('the default list over the default dates: the three parts are worked out from the real calendar', () => {
+    const { total_days: days, weeks } = computePhase(DEFAULT_SETTINGS, Date.parse(`${DEFAULT_SETTINGS.start_date}T12:00:00Z`));
+    const scoring = buildScoring(DEFAULT_ACTIVITIES, days, weeks.length);
+    const worked = { daily: 0, weekly: 0, monthly: 0 };
+    for (const { tier, points } of DEFAULT_ACTIVITIES) {
+      worked[tier] += points * { daily: days, weekly: weeks.length, monthly: 1 }[tier];
+    }
+    assert.deepEqual(partsOf(scoring), [worked.daily, worked.weekly, worked.monthly]);
+    assert.equal(scoring.max_points, worked.daily + worked.weekly + worked.monthly);
+  });
+
+  test('each tier is multiplied by how often it can count, also when its activities are worth different amounts', () => {
     const activities = [
       { tier: 'daily', points: 2 },
       { tier: 'daily', points: 1 },
       { tier: 'weekly', points: 4 },
+      { tier: 'weekly', points: 1 },
       { tier: 'monthly', points: 10 },
       { tier: 'monthly', points: 0 },
     ];
-    // 3 a day for 10 days + 4 a week for 2 weeks + 10 once.
-    assert.equal(buildScoring(activities, 10, 2).max_points, 30 + 8 + 10);
-    assert.equal(buildScoring(activities, 10, 2).daily_points_per_day, 3);
-    assert.equal(buildScoring(activities, 10, 2).monthly_count, 2);
+    // 3 a day for 10 days + 5 a week for 2 weeks + 10 once.
+    const scoring = buildScoring(activities, 10, 2);
+    assert.deepEqual(partsOf(scoring), [30, 10, 10]);
+    assert.equal(scoring.max_points, 50);
+    assert.equal(scoring.daily_points_per_day, 3);
+    assert.equal(scoring.monthly_count, 2);
   });
 
   test('a short last week still counts as a whole week of weekly points', () => {
     const weekly = [{ tier: 'weekly', points: 3 }];
-    assert.equal(buildScoring(weekly, 8, 2).max_points, 6);
+    // Eight days are one full week and one single-day week.
+    assert.equal(buildWeeks('2026-12-01', '2026-12-08').length, 2);
+    const scoring = buildScoring(weekly, 8, 2);
+    assert.equal(scoring.max_weekly, 6);
+    assert.equal(scoring.max_points, 6);
+  });
+
+  test('an empty tier adds nothing and the parts still add up', () => {
+    const withoutWeekly = [{ tier: 'daily', points: 1 }, { tier: 'monthly', points: 5 }];
+    const scoring = buildScoring(withoutWeekly, 31, 5);
+    assert.deepEqual(partsOf(scoring), [31, 0, 5]);
+    assert.equal(scoring.weekly_count, 0);
+    assert.equal(scoring.max_points, 36);
   });
 
   test('no activities means nothing to score', () => {
     assert.deepEqual(buildScoring([], 31, 5), {
       max_points: 0, daily_count: 0, weekly_count: 0, monthly_count: 0, daily_points_per_day: 0,
+      max_daily: 0, max_weekly: 0, max_monthly: 0,
     });
+  });
+
+  test('the parts always sum to the maximum', () => {
+    const tiers = ['daily', 'weekly', 'monthly'];
+    for (let seed = 1; seed <= 40; seed++) {
+      const activities = Array.from({ length: seed % 9 }, (_, index) => ({
+        tier: tiers[(seed + index) % 3], points: (seed * (index + 3)) % 11,
+      }));
+      const days = 1 + (seed * 7) % 62;
+      const scoring = buildScoring(activities, days, Math.ceil(days / 7));
+      assert.equal(sum(partsOf(scoring)), scoring.max_points, `seed ${seed}`);
+    }
   });
 });
 

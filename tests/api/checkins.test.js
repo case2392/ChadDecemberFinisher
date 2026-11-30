@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
-  CALENDAR, Client, KICKOFF, addActivity, addMinutes, at, expectError, expectOk, getState, joinParticipant,
-  useTestChallenge,
+  CALENDAR, CHECKINS_OPEN, Client, KICKOFF, addActivity, addMinutes, at, expectError, expectOk, getState,
+  joinParticipant, useTestChallenge,
 } from './helpers.js';
 
 // The tests log their own activities, with points that differ from one another, so they
@@ -196,21 +196,72 @@ describe('which dates can be edited', () => {
     expectOk(await save(client, '2026-12-11', [act.dailyA.id]));
   });
 
-  test('nothing can be logged until the kickoff; from that instant the first day is open', async () => {
-    const minuteBefore = addMinutes(KICKOFF, -1);
+  test('nothing can be logged until check-ins open on the first morning; from that instant the first day is open', async () => {
+    const minuteBefore = addMinutes(CHECKINS_OPEN, -1);
     const { client } = await joinParticipant({ label: 'Eager', now: at('2026-11-25') });
 
     const dayBefore = expectError(await save(client, '2026-12-01', [act.dailyA.id], { now: at('2026-11-30') }), 403, 'not_started');
-    assert.match(dayBefore.message, /December 1 at 3:00 PM Central Time/);
-    // The morning of the start date is still before the 3 pm kickoff.
+    assert.match(dayBefore.message, /open December 1 at 8:00 AM Central Time/);
+    // Just after midnight the start date is already day 1, but check-ins are not open yet.
+    expectError(await save(client, '2026-12-01', [act.dailyA.id], { now: at('2026-12-01', '00:05') }), 403, 'not_started');
     expectError(await save(client, '2026-12-01', [act.dailyA.id], { now: minuteBefore }), 403, 'not_started');
-    assert.deepEqual((await getState(minuteBefore)).phase.editable_dates, []);
+    const closedPhase = (await getState(minuteBefore)).phase;
+    assert.deepEqual(
+      [closedPhase.status, closedPhase.checkins_open, closedPhase.day_number, closedPhase.editable_dates],
+      ['before', false, 1, []],
+    );
+    assert.equal(closedPhase.checkins_open_at, CHECKINS_OPEN);
 
-    const atKickoff = expectOk(await save(client, '2026-12-01', [act.dailyA.id], { now: KICKOFF }));
-    assert.deepEqual(atKickoff.saved.activities, [act.dailyA.id]);
-    assert.deepEqual((await getState(KICKOFF)).phase.editable_dates, ['2026-12-01']);
+    const atOpening = expectOk(await save(client, '2026-12-01', [act.dailyA.id], { now: CHECKINS_OPEN }));
+    assert.deepEqual(atOpening.saved.activities, [act.dailyA.id]);
+    const openPhase = (await getState(CHECKINS_OPEN)).phase;
+    assert.deepEqual(
+      [openPhase.status, openPhase.checkins_open, openPhase.day_number, openPhase.editable_dates],
+      ['before', true, 1, ['2026-12-01']],
+    );
     // The day before the start date never opens.
-    expectError(await save(client, '2026-11-30', [act.dailyA.id], { now: KICKOFF }), 403, 'closed');
+    expectError(await save(client, '2026-11-30', [act.dailyA.id], { now: CHECKINS_OPEN }), 403, 'closed');
+  });
+
+  test('between the opening and the kickoff a check-in works in full and scores, while the phase is still "before"', async () => {
+    const midday = at('2026-12-01', '12:00');
+    const { client, id } = await joinParticipant({ label: 'Morning', now: midday });
+    assert.equal((await getState(midday)).phase.status, 'before');
+
+    const logged = [act.dailyA, act.weeklyA, act.monthly];
+    const points = logged.reduce((sum, activity) => sum + activity.points, 0);
+    const saved = expectOk(await save(client, '2026-12-01', logged.map((activity) => activity.id), { now: midday }));
+    assert.deepEqual(saved.saved.activities, logged.map((activity) => activity.id));
+    assert.equal(saved.saved.points, points);
+    assert.deepEqual([saved.user.points, saved.user.days, saved.user.streak], [points, 1, 1]);
+
+    const state = await getState(addMinutes(KICKOFF, -1));
+    assert.equal(state.phase.status, 'before');
+    const row = state.leaderboard.find((entry) => entry.id === id);
+    assert.deepEqual([row.points, row.days, row.logged_today], [points, 1, true]);
+    assert.equal(state.feed.some((item) => item.type === 'checkin' && item.user_id === id), true);
+
+    // The kickoff changes the phase and nothing about the check-in.
+    const afterKickoff = await getState(KICKOFF);
+    assert.deepEqual([afterKickoff.phase.status, afterKickoff.phase.editable_dates], ['live', ['2026-12-01']]);
+    const more = expectOk(await save(client, '2026-12-01', [...logged, act.dailyB].map((activity) => activity.id), { now: KICKOFF }));
+    assert.equal(more.user.points, points + act.dailyB.points);
+  });
+
+  test('the opening time follows the setting, also when it is later than the kickoff', async (t) => {
+    t.after(() => challenge.admin.put('/api/admin/settings', { checkin_open_time: CALENDAR.checkin_open_time }));
+    const { client } = await joinParticipant({ label: 'Latecomer', now: at('2026-11-25') });
+
+    const moved = expectOk(await challenge.admin.put('/api/admin/settings', { checkin_open_time: '18:30' }));
+    assert.equal(moved.settings.checkin_open_time, '18:30');
+    assert.equal(moved.phase.checkins_open_at, '2026-12-02T00:30:00.000Z');
+
+    const evening = at('2026-12-01', '18:00');
+    const live = (await getState(evening)).phase;
+    assert.deepEqual([live.status, live.checkins_open, live.editable_dates], ['live', false, []]);
+    const refused = expectError(await save(client, '2026-12-01', [act.dailyA.id], { now: evening }), 403, 'not_started');
+    assert.match(refused.message, /6:30 PM/);
+    expectOk(await save(client, '2026-12-01', [act.dailyA.id], { now: at('2026-12-01', '18:30') }));
   });
 
   test('the last day stays open through the grace day after the end, then everything closes', async () => {

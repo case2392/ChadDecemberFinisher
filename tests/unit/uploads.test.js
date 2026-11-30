@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
-  ALLOWED_EXTENSIONS, UPLOAD_CHUNK_BYTES, attachmentDisposition, chunkCount, cleanFileName, splitIntoChunks,
+  ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES, MAX_UPLOADS_PER_USER, UPLOAD_CHUNK_BYTES, attachmentDisposition, chunkCount,
+  cleanFileName, splitIntoChunks, uploadLimits,
 } from '../../src/lib/uploads.js';
 import { ValidationError } from '../../src/lib/validate.js';
 
@@ -110,5 +111,11 @@ describe('download header', () => {
     const name = '李雷 – tracker 100%.xlsx';
     const encoded = attachmentDisposition(name).split("filename*=UTF-8''")[1];
     assert.equal(decodeURIComponent(encoded), name);
+  });
+});
+
+test('the published limits are the ones the server enforces', () => {
+  assert.deepEqual(uploadLimits(), {
+    max_bytes: MAX_UPLOAD_BYTES, max_files: MAX_UPLOADS_PER_USER, extensions: ALLOWED_EXTENSIONS,
   });
 });

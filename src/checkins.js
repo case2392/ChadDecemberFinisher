@@ -2,7 +2,7 @@
 
 import { HttpError, conflict, notFound } from './http.js';
 import { resolveCheckin } from './lib/checkin.js';
-import { addDays, describeDate, describeKickoff, isAdminEditable, isChallengeDay, weekIndexOf } from './lib/dates.js';
+import { addDays, describeCheckinOpening, describeDate, isAdminEditable, isChallengeDay, weekIndexOf } from './lib/dates.js';
 import { STORE_CHECKIN_SQL } from './lib/sql.js';
 import { allActivitiesQuery, refreshAggregatesStatement, userCheckinsQuery, userWithRankQuery } from './store.js';
 
@@ -10,7 +10,7 @@ const MAX_SAVE_ATTEMPTS = 3;
 
 const closed = (message) => new HttpError(403, 'closed', message);
 const notStarted = (settings) =>
-  new HttpError(403, 'not_started', `The challenge hasn't started yet. Check-ins open ${describeKickoff(settings)}.`);
+  new HttpError(403, 'not_started', `Check-ins aren't open yet. They open ${describeCheckinOpening(settings)}.`);
 
 function graceDescription(graceDays) {
   if (graceDays === 0) return 'You can only log today.';
@@ -20,7 +20,7 @@ function graceDescription(graceDays) {
 
 /** Throws unless a participant may still log or change `date`. */
 export function assertParticipantMayEdit(date, settings, phase) {
-  if (phase.status === 'before') throw notStarted(settings);
+  if (!phase.checkins_open) throw notStarted(settings);
   if (phase.editable_dates.includes(date)) return;
   if (!isChallengeDay(date, settings)) throw closed("That date isn't part of the challenge.");
   if (date > phase.today) throw closed("You can't log a day that hasn't happened yet.");
@@ -32,9 +32,9 @@ export function assertParticipantMayEdit(date, settings, phase) {
   throw closed(`${describeDate(date)} is closed. ${graceDescription(settings.grace_days)}`);
 }
 
-/** Throws unless an organizer may correct `date`: any challenge day up to today, once the challenge has kicked off. */
+/** Throws unless an organizer may correct `date`: any challenge day up to today, once check-ins have opened. */
 export function assertAdminMayEdit(date, settings, phase) {
-  if (phase.status === 'before') throw notStarted(settings);
+  if (!phase.checkins_open) throw notStarted(settings);
   if (!isAdminEditable(date, settings, phase.today)) {
     throw closed('You can only edit challenge days up to today.');
   }
