@@ -12,6 +12,8 @@ import { MAX_PACKED_BYTES, STATIC_FILE_TYPES, headersForPath, parseHeaderRules }
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PUBLIC = path.join(ROOT, 'public');
+// The site's public address, which the link-preview tags have to spell out in full.
+const SITE_ORIGIN = 'https://decemberfinisher.com';
 
 function filesUnder(directory, skip = () => false) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -68,10 +70,37 @@ describe('public/ as the Worker packs it', () => {
     for (const file of servedFiles.filter((entry) => loadable.includes(path.extname(entry)))) {
       for (const match of read(file).matchAll(/https?:\/\/[^\s"'<>)]+/g)) {
         // XML namespaces are names, not addresses anything is fetched from.
-        if (!match[0].startsWith('http://www.w3.org/')) foreign.push([relative(file), match[0]]);
+        if (match[0].startsWith('http://www.w3.org/')) continue;
+        // Link-preview tags must carry absolute addresses, so the home page names the
+        // site's own public address. That is this site, not another host.
+        if (match[0].startsWith(`${SITE_ORIGIN}/`)) continue;
+        foreign.push([relative(file), match[0]]);
       }
     }
     assert.deepEqual(foreign, []);
+  });
+
+  test('the link preview names a title, a description and an image the Worker serves', () => {
+    const home = read(path.join(PUBLIC, 'index.html'));
+    const property = (name) => home.match(new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`))?.[1];
+    assert.equal(Boolean(property('og:title')), true);
+    assert.equal(Boolean(property('og:description')), true);
+    assert.equal(property('og:url'), `${SITE_ORIGIN}/`);
+    assert.equal(property('twitter:card'), 'summary_large_image');
+
+    // Messaging apps fetch the image from the address in the tag, so it has to be absolute,
+    // on this site, and one of the packed files.
+    const image = property('og:image');
+    assert.equal(image.startsWith(`${SITE_ORIGIN}/`), true, image);
+    assert.equal(property('twitter:image'), image);
+    const imagePath = image.slice(SITE_ORIGIN.length);
+    assert.equal(resolves(imagePath), true, `${imagePath} is not in public/`);
+
+    // A PNG states its size in its header; the tags must not claim a different one.
+    const png = readFileSync(path.join(PUBLIC, imagePath));
+    assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG');
+    assert.equal(String(png.readUInt32BE(16)), property('og:image:width'));
+    assert.equal(String(png.readUInt32BE(20)), property('og:image:height'));
   });
 });
 
