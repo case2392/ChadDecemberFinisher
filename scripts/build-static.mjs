@@ -76,12 +76,16 @@ const source = [
   '',
 ].join('\n');
 
-// Several dev servers may rebuild at once; write to a temporary file and rename so that
-// nobody ever bundles a half-written module.
-await mkdir(path.dirname(outFile), { recursive: true });
-const tempFile = `${outFile}.${process.pid}.tmp`;
-await writeFile(tempFile, source);
-await rename(tempFile, outFile);
+// Several dev servers may rebuild at once. The file is only touched when its content
+// changes, so one server starting up does not make the others reload; and it is written
+// to a temporary file and renamed, so that nobody ever bundles a half-written module.
+const current = await readFile(outFile, 'utf8').catch(() => null);
+if (current !== source) {
+  await mkdir(path.dirname(outFile), { recursive: true });
+  const tempFile = `${outFile}.${process.pid}.tmp`;
+  await writeFile(tempFile, source);
+  await rename(tempFile, outFile);
+}
 
 const skippedNote = skipped.length ? `; skipped ${skipped.length} with an unknown type: ${skipped.join(', ')}` : '';
 console.log(`Packed ${entries.length} files (${totalBytes} bytes) and ${rules.length} header rules${skippedNote}`);

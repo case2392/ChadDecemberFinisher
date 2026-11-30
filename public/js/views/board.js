@@ -67,10 +67,17 @@ export function createBoardView({ openProfile }) {
     podiumSlot, tools, listSlot);
   const feedSlot = el('div', {});
 
+  const heroColumn = el('div', { class: 'col-hero' }, hero, logoBand(), whySlot);
   const root = el('div', { class: 'view view-board' },
-    el('div', { class: 'col-hero' }, hero, logoBand(), whySlot),
+    heroColumn,
     el('div', { class: 'col-board' }, board, feedSlot),
     logoMarquee());
+  // On a desktop screen the hero column stays put beside a long board. The stylesheet
+  // needs the column's height for that, to keep its foot in view on a short window.
+  const heroColumnSize = new ResizeObserver(() => {
+    heroColumn.style.setProperty('--column-height', `${heroColumn.offsetHeight}px`);
+  });
+  heroColumnSize.observe(heroColumn);
 
   let identityKey = '';
   let whyKey = null;
@@ -323,6 +330,7 @@ export function createBoardView({ openProfile }) {
     destroy() {
       ticker.destroy();
       stopFitting();
+      heroColumnSize.disconnect();
     },
   };
 }

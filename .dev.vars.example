@@ -1,4 +1,12 @@
 # Copy to .dev.vars for local development (never commit .dev.vars).
-# TEST_MODE=1 enables the X-Test-Now header so you can simulate any date locally.
+
+# TEST_MODE=1 enables the X-Test-Now header, so any date can be simulated locally.
+# It must never be set on the deployed Worker.
 TEST_MODE=1
+
+# The organizer password for the local /admin/ panel.
 ADMIN_PASSWORD=dev-admin-pass
+
+# PIN_PEPPER is the secret mixed into every PIN hash. Leave it unset locally. On the
+# deployed Worker it is set once (`npx wrangler secret put PIN_PEPPER`) and never
+# changed: a different value makes every PIN stop working.

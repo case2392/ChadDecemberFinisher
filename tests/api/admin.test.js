@@ -72,7 +72,11 @@ describe('organizer sign-in', () => {
     const response = await client.post('/api/admin/logout');
     assert.deepEqual(expectOk(response), { ok: true });
     assert.equal(response.headers.getSetCookie()[0], 'df_admin=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');
-    expectError(await copy.get('/api/admin/overview'), 401, 'unauthenticated');
+    // A cookie left over from the ended session is refused, and the browser is told to drop it.
+    const leftOver = await copy.get('/api/admin/overview');
+    expectError(leftOver, 401, 'unauthenticated');
+    assert.deepEqual(leftOver.headers.getSetCookie(), ['df_admin=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0']);
+    assert.deepEqual((await new Client().get('/api/admin/overview')).headers.getSetCookie(), [], 'no cookie, nothing to drop');
     assert.deepEqual(expectOk(await new Client().post('/api/admin/logout')), { ok: true });
   });
 

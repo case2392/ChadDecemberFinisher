@@ -883,6 +883,14 @@ button.rank:focus-visible { outline-offset: -3px; }
   .track-btns { grid-template-columns: 1fr; }
 }
 
+/* ============================================================ wider than a phone */
+/* The column no longer reaches the edges of the screen, so the logo band becomes a
+   block of the column instead of a band from edge to edge. */
+@media (min-width: 600px) {
+  .logo-band { margin-left: 0; margin-right: 0; border-radius: var(--r-lg); }
+  .logo-marquee { margin-left: 0; margin-right: 0; }
+}
+
 /* ============================================================ desktop */
 @media (min-width: 960px) {
   :root { --tabbar-h: 0px; }
@@ -911,15 +919,16 @@ button.rank:focus-visible { outline-offset: -3px; }
   .sheet { inset: 0; margin: auto; height: fit-content; border-top: 0; border-radius: 18px; box-shadow: var(--shadow); }
   .sheet-body { padding-bottom: 28px; }
 
-  /* Hero beside the leaderboard; the hero stays put while a long board scrolls. */
+  /* Hero beside the leaderboard; the hero column stays put while a long board scrolls.
+     It sticks below the masthead when the window is tall enough to show all of it, and
+     otherwise by its foot, so that no part of it is ever out of reach. */
   .view-board { max-width: 1072px; display: grid; grid-template-columns: 400px minmax(0, 520px); justify-content: space-between; align-items: start; padding-top: 12px; }
-  .view-board.is-member .col-hero { position: sticky; top: 76px; }
+  .view-board.is-member .col-hero { position: sticky; top: min(76px, calc(100vh - var(--column-height, 0px) - 24px)); }
   .col-board .board { padding-top: 28px; }
   .col-board .board .sec-head { border-top: 0; padding-top: 0; }
-  /* The logo band is a block of the hero column; the strip runs under both columns. */
-  .logo-band { margin-left: 0; margin-right: 0; border-radius: var(--r-lg); }
+  /* The logo is larger beside the leaderboard, and the strip runs under both columns. */
   .logo-band .logo-mark { height: 128px; }
-  .logo-marquee { grid-column: 1 / -1; margin-left: 0; margin-right: 0; }
+  .logo-marquee { grid-column: 1 / -1; }
 
   /* Today: the date, ring and save state stay in view beside the list. */
   .view-today.is-checkin { max-width: 1072px; display: grid; grid-template-columns: 390px minmax(0, 520px); justify-content: space-between; align-items: start; padding-top: 12px; }

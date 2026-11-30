@@ -13,6 +13,10 @@ const FORMATS = [
   { extension: 'pdf', type: 'application/pdf', magic: '%PDF-' },
   { extension: 'xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', magic: 'PK\u0003\u0004' },
 ];
+// The tests below look for an activity label in the raw bytes of a file and expect the
+// same bytes on every request. Both lean on two deliberate properties of the generators:
+// nothing in the files is compressed (src/lib/zip-store.js, src/lib/pdf-writer.js) and
+// nothing in them depends on the clock.
 const latin1 = (bytes) => Buffer.from(bytes).toString('latin1');
 const download = (extension, client = new Client()) => client.get(`/api/tracker.${extension}`);
 

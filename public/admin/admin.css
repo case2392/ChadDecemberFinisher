@@ -126,12 +126,13 @@ code { padding: 1px 5px; border-radius: 5px; background: var(--ink-700); font: 0
 .counter.is-over { color: var(--danger); font-weight: 700; }
 .input {
   display: block; width: 100%; min-height: 44px; padding: 9px 12px;
-  border: 1.5px solid var(--ink-500); border-radius: 10px;
+  border: 1.5px solid var(--ink-500); border-radius: var(--r-md);
   background: var(--ink-800); font-size: 15.5px; line-height: 1.4;
 }
-.input:focus { outline: 0; border-color: var(--ember); box-shadow: 0 0 0 3px var(--ember-wash); }
+/* The same focus ring as on the public site: a cobalt edge inside a pale halo. */
+.input:focus { outline: 0; border-color: var(--ember); box-shadow: 0 0 0 1px var(--ember), 0 0 0 4px var(--ember-wash); }
 .input[aria-invalid="true"] { border-color: var(--danger); }
-.input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px var(--danger-wash); }
+.input[aria-invalid="true"]:focus { box-shadow: 0 0 0 1px var(--danger), 0 0 0 4px var(--danger-wash); }
 .input[readonly] { background: var(--ink-900); }
 textarea.input { resize: vertical; min-height: 76px; }
 .input-number { max-width: 132px; font-variant-numeric: tabular-nums; }
@@ -189,7 +190,9 @@ textarea.input { resize: vertical; min-height: 76px; }
 }
 .toast {
   display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 14px; pointer-events: auto;
-  border-radius: 12px; background: var(--text); color: var(--ink-950); box-shadow: var(--shadow);
+  border-radius: 12px; background: var(--text); color: var(--ink-950);
+  /* As on the public site: a paper-coloured edge keeps a toast legible on a dark block. */
+  box-shadow: 0 0 0 2px var(--ink-950), var(--shadow);
   font-size: 14.5px; font-weight: 600; line-height: 1.35;
   animation: toast-in 0.2s var(--ease);
 }
@@ -197,8 +200,9 @@ textarea.input { resize: vertical; min-height: 76px; }
 .toast-text { flex: 1; min-width: 0; padding: 4px 0; }
 .toast-close { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--on-dark-2); }
 @media (hover: hover) { .toast-close:hover { color: var(--ink-950); } }
-.toast-error { background: var(--danger); color: var(--ink-800); }
-.toast-error > .ic, .toast-error .toast-close { color: var(--ink-800); }
+/* An error keeps the ink fill and is marked by a red edge, as on the public site. */
+.toast-error { box-shadow: inset 4px 0 0 var(--danger), 0 0 0 2px var(--ink-950), var(--shadow); }
+.toast-error > .ic { color: var(--danger-wash); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
 /* ---------- boot and gate ---------- */
@@ -437,7 +441,8 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .max-score { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 32px; flex-wrap: wrap; padding: 14px 0 13px; border-top: 2px solid var(--text); border-bottom: 1px solid var(--ink-600); }
 .max-figure { margin-top: 8px; font: 800 24px/0.9 var(--font-display); text-transform: uppercase; letter-spacing: 0.02em; }
 .max-figure b { font-size: 50px; line-height: 0.86; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-.max-sum { padding-bottom: 2px; font-size: 14.5px; color: var(--text-2); }
+.max-sum { padding-bottom: 2px; font-size: 14.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.max-sum b { color: var(--text); font-weight: 700; }
 .facts { display: grid; gap: 7px; max-width: 96ch; margin-top: 16px; font-size: 14.5px; line-height: 1.45; color: var(--text-2); }
 .facts li { position: relative; padding-left: 18px; }
 .facts li::before { content: ""; position: absolute; left: 1px; top: 7px; width: 7px; height: 7px; border-radius: 2px; background: var(--text); }
@@ -725,7 +730,8 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 
 @media (max-width: 640px) {
   .masthead { padding: 16px 0 12px; }
-  .masthead-row { align-items: flex-start; }
+  /* The title gets the full width; the three actions sit in a row of their own beneath it. */
+  .masthead-row { flex-direction: column; align-items: stretch; gap: 12px; }
   .brand-title { font-size: 32px; }
   .masthead-actions { gap: 6px; }
   .masthead-actions .btn { min-height: 44px; padding: 0 10px; font-size: 13.5px; }

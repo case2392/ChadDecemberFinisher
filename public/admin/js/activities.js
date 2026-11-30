@@ -373,18 +373,20 @@ function tierColumn(tier, data) {
     addForm(tier, activeInTier));
 }
 
+/** The maximum with its working: each tier's share and how it comes about, adding up to the figure beside it. */
 function maxScoreBlock({ scoring, phase, activities }) {
   const totals = tierTotals(activities);
+  const part = (figure, tierName, working) => [h('b', null, formatNumber(figure)), ` ${tierName} (${working})`];
   return h('div', { class: 'max-score' },
     h('div', null,
       h('p', { class: 'caps' }, 'Maximum possible score'),
       h('p', { class: 'max-figure' }, h('b', { id: 'max-score' }, formatNumber(scoring.max_points)), ' points')),
     h('p', { class: 'max-sum' },
-      `${pointsLabel(totals.daily)} a day × ${plural(phase.total_days, 'day')}`,
+      part(scoring.max_daily, 'daily', `${pointsLabel(totals.daily)} a day × ${plural(phase.total_days, 'day')}`),
       h('span', { class: 'sep' }, ' + '),
-      `${pointsLabel(totals.weekly)} a week × ${plural(phase.weeks.length, 'week')}`,
+      part(scoring.max_weekly, 'weekly', `${pointsLabel(totals.weekly)} a week × ${plural(phase.weeks.length, 'week')}`),
       h('span', { class: 'sep' }, ' + '),
-      `${pointsLabel(totals.monthly)} once`));
+      part(scoring.max_monthly, 'monthly', 'each counts once')));
 }
 
 export function mount(node) {
