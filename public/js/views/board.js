@@ -1,6 +1,7 @@
 // The Leaderboard view: the hero with the elapsed ticker, the team's logo, "Why we do
-// this" for visitors, the podium and ranked list, and the recent-activity feed. It is
-// the first thing anyone sees when the link is shared, and it refreshes itself in place.
+// this" for visitors, the prizes, the podium and ranked list, and the recent-activity
+// feed. It is the first thing anyone sees when the link is shared, and it refreshes
+// itself in place.
 
 import { el, fill, icon, initialOf, scrollToElement } from '../dom.js';
 import { refitOnResize } from '../fit.js';
@@ -9,6 +10,7 @@ import {
 } from '../format.js';
 import { buildLockup, fitLockup } from '../lockup.js';
 import { logoBand, logoMarquee } from '../logo.js';
+import { prizesKey, prizesSection } from '../prizes.js';
 import { now, store } from '../store.js';
 import { createTicker } from '../ticker.js';
 import { whySection } from '../why.js';
@@ -82,6 +84,8 @@ export function createBoardView({ openProfile }) {
   let identityKey = '';
   let ctaKey = '';
   let whyKey = null;
+  let prizes = null;
+  let prizesShown = null;
   let lockup = null;
   let feedExpanded = false;
   const stopFitting = refitOnResize(hero, () => {
@@ -147,6 +151,16 @@ export function createBoardView({ openProfile }) {
     if (key === whyKey) return;
     whyKey = key;
     fill(whySlot, key && whySection(key));
+  }
+
+  /** The prizes stand right in front of the leaderboard; with none set, nothing is there at all. */
+  function renderPrizes({ settings }) {
+    const key = prizesKey(settings);
+    if (key === prizesShown) return;
+    prizesShown = key;
+    prizes?.remove();
+    prizes = prizesSection(settings);
+    if (prizes) board.before(prizes);
   }
 
   // ---------------------------------------------------------------- leaderboard
@@ -330,6 +344,7 @@ export function createBoardView({ openProfile }) {
     renderStats(state);
     renderCta(state);
     renderWhy(state);
+    renderPrizes(state);
     renderBoard(state);
     renderFeed(state);
   }

@@ -97,7 +97,9 @@ The API runner starts a second server as well, on a database that already has th
 shape of the live one before the Worker first touches it (see "Where the data lives"
 below), and `tests/api/legacy-database.test.js` repeats the main flows there. Watch
 that file before deploying any change to a query or to the schema: the live database
-is not the one a fresh checkout creates.
+is not the one a fresh checkout creates. A third server runs on a database that was
+seeded before the newest settings (the prizes) existed, and
+`tests/api/seeded-earlier-database.test.js` checks that their defaults appear there.
 
 The end-to-end tests drive Chromium through the Playwright library. It is deliberately
 not a dependency of this project; install it once on the machine that runs them:
@@ -106,8 +108,8 @@ not a dependency of this project; install it once on the machine that runs them:
 npm install -g playwright && npx playwright install chromium
 ```
 
-Nothing in the tests repeats the default activity list, the default counts or the
-maximum score: they read `src/defaults.js` or `/api/state`. Changing the defaults needs
+Nothing in the tests repeats the default activity list, the default counts, the
+maximum score or the prizes: they read `src/defaults.js` or `/api/state`. Changing the defaults needs
 no test changes.
 
 ## Deploying
@@ -229,6 +231,10 @@ Everything below is in the organizer panel.
   activity, and a day-by-day grid, as CSV files that open in Excel.
 - **Telling everyone something.** Settings → Announcement puts a banner on the public
   site; empty it to take the banner down.
+- **Changing or hiding the prizes.** Settings → Prizes has one line each for 1st, 2nd
+  and 3rd place (up to 80 characters). They show above the leaderboard on the home page
+  and under Rules as soon as you save. Empty a place to hide it; empty all three and
+  the Prizes section disappears from both pages.
 - **Stopping sign-ups, or requiring a code.** Settings → "New people can join" and
   "Join code".
 - **Changing the activities mid-month.** Archiving hides an activity and keeps the

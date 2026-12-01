@@ -1,5 +1,6 @@
 // The Rules view: "Why we do this" and "How it works", the second written from the live
-// settings and activity list and closing with the maximum score and its working.
+// settings and activity list and closing with the maximum score and its working, and
+// then the prizes when the organizer has set any (05-prizes.test.mjs covers those).
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -163,7 +164,11 @@ describe('the whole view', () => {
 
   for (const [device, viewport] of [['a phone', PHONE], ['a desktop screen', DESKTOP]]) {
     for (const who of ['a visitor', 'a signed-in participant']) {
-      test(`on ${device}, ${who} finds two sections, "Why we do this" and "How it works", and no other way to take part`, async () => {
+      test(`on ${device}, ${who} finds "Why we do this", "How it works" and the prizes that are set, and no other way to take part`, async () => {
+        // Two sections when no prize is set, three when any is.
+        const { settings } = await fetchState(NOW);
+        const hasPrizes = [settings.prize_1, settings.prize_2, settings.prize_3].some((prize) => prize !== '');
+        const headings = ['Why we do this', 'How it works', ...(hasPrizes ? ['Prizes'] : [])];
         const site = await openSite(browser, { now: NOW, viewport });
         if (who !== 'a visitor') await adoptSession(site.context, member);
         await site.goto('/#rules');
@@ -171,10 +176,10 @@ describe('the whole view', () => {
         const view = page.locator('.view-rules');
 
         assert.deepEqual(await view.locator('h1').allTextContents(), ['Rules']);
-        assert.deepEqual(await view.locator('h2, h3, h4').allTextContents(), ['Why we do this', 'How it works']);
+        assert.deepEqual(await view.locator('h2, h3, h4').allTextContents(), headings);
         assert.deepEqual(
           await view.locator('section').evaluateAll((sections) => sections.map((section) => section.querySelector('h2').textContent)),
-          ['Why we do this', 'How it works'],
+          headings,
         );
 
         // It is a page to read: there is nothing on it to press, pick or fill in.
@@ -187,23 +192,29 @@ describe('the whole view', () => {
         assert.doesNotMatch(await view.innerText(), ANOTHER_WAY);
         assert.doesNotMatch(await view.evaluate((node) => node.textContent), ANOTHER_WAY);
 
-        // The maximum score closes the page: it is the last thing on it, and scrolled to
-        // the end it stands clear of the tab bar (on a phone) and of the window's edge.
+        // The maximum score closes "How it works", and the last line of the last section
+        // closes the page: scrolled to the end it stands clear of the tab bar (on a phone)
+        // and of the window's edge.
         const end = await page.evaluate(() => {
           window.scrollTo(0, document.documentElement.scrollHeight);
           const rules = document.querySelector('.view-rules');
           const sections = rules.querySelectorAll('section');
-          const last = rules.querySelector('.rules-list > li:last-child');
+          const maximum = rules.querySelector('.rules-list > li:last-child');
+          const last = sections[sections.length - 1].lastElementChild.lastElementChild;
           const tabBar = document.querySelector('.tabbar');
           const fixedBar = getComputedStyle(tabBar).position === 'fixed';
           return {
-            lastIsMaximum: last.classList.contains('max') && rules.lastElementChild.contains(last)
-              && sections[sections.length - 1].lastElementChild.lastElementChild === last,
+            maximumClosesHowItWorks: maximum.classList.contains('max') && sections[1].lastElementChild.lastElementChild === maximum,
+            lastIsMaximum: last === maximum,
+            lastClosesThePage: last.tagName === 'LI' && rules.lastElementChild.contains(last)
+              && rules.lastElementChild.lastElementChild === sections[sections.length - 1],
             bottom: last.getBoundingClientRect().bottom,
             floor: fixedBar ? tabBar.getBoundingClientRect().top : window.innerHeight,
           };
         });
-        assert.equal(end.lastIsMaximum, true, 'nothing comes after the maximum score');
+        assert.equal(end.maximumClosesHowItWorks, true, 'nothing comes after the maximum score in "How it works"');
+        assert.equal(end.lastIsMaximum, !hasPrizes, 'only the prizes may come after the maximum score');
+        assert.equal(end.lastClosesThePage, true, 'nothing comes after the last section');
         assert.equal(end.floor - end.bottom >= 24, true, `${Math.round(end.floor - end.bottom)} px of air under the last line`);
         assert.equal(await hasNoSidewaysScroll(page), true);
         site.watch.assertClean();

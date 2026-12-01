@@ -17,15 +17,16 @@ panel. If you must deviate, say so explicitly in your final report.
    section;
 2. join / sign in, which becomes "Me" once signed in;
 3. the daily check-in;
-4. the live leaderboard;
-5. a Rules view with exactly two sections: why we do this, and how it works (with the
-   maximum score and its working).
+4. the live leaderboard, with the prizes for the top three in front of it;
+5. a Rules view with two sections, why we do this and how it works (with the maximum
+   score and its working), and a third for the prizes while any prize is set.
 
 **Taking part happens on the website and nowhere else:** people sign in and tick their
 activities, and a score is made of those check-ins only.
 
 Explicitly out of scope — do not build, mention or leave placeholders for any of these:
-prizes or a prize pool, charities / "who we're playing for", sponsors or sponsorship,
+a prize pool or any prize other than the three the organizer names in the settings,
+charities / "who we're playing for", sponsors or sponsorship,
 Instagram or any social-media handle, channel or follow requirement, and any other way
 of taking part or scoring than checking in on the website (nothing to print, download,
 fill in or send in, and no points entered by hand).
@@ -135,7 +136,7 @@ https://cloudflareinsights.com`. Nothing else foreign is allowed, and nothing in
   (score, days) share a rank; next rank skips (1, 2, 2, 4).
 - **Max possible score** = (sum of active daily points × number of challenge days)
   + (sum of active weekly points × number of challenge weeks) + (sum of active monthly points).
-  With the defaults: 12×31 + 18×5 + 10 = **472**.
+  With the defaults: 10×31 + 18×5 + 10 = **410**.
 
 ## 3. Data model (D1)
 
@@ -202,7 +203,7 @@ rate_limits(bucket TEXT, key TEXT, window_start INTEGER, count INTEGER, PRIMARY 
 
 A key that is missing from the `settings` table reads as its default, so adding a
 setting never needs a migration (the production database was seeded before
-`checkin_open_time` existed).
+`checkin_open_time` and the three prizes existed).
 
 | key | default | notes |
 |---|---|---|
@@ -219,6 +220,9 @@ setting never needs a migration (the production database was seeded before
 | `registration_open` | `true` | |
 | `join_code` | `""` | when non-empty, required to join (case-insensitive, trimmed); ≤ 40 characters |
 | `announcement` | `""` | banner on the public page when non-empty; ≤ 280 characters |
+| `prize_1` | `"Custom Branded December Finisher Hoodie"` | what 1st place on the final leaderboard wins; one line, ≤ 80 characters; the place is not shown when empty |
+| `prize_2` | `"$50 off Breakthrough Ticket"` | 2nd place; same rules |
+| `prize_3` | `"$50 off Breakthrough Ticket"` | 3rd place; same rules |
 | `max_participants` | `500` | integer 1–2000 |
 | `admin_password_hash` | `null` | private; when set it replaces env `ADMIN_PASSWORD` |
 
@@ -233,18 +237,16 @@ Default `why_text` (the organizer's own words — keep them exactly, three parag
 ### Default activities (the organizer's list, seeded in this order)
 
 Daily, 1 pt each:
-1. Drink 100 oz of water
-2. Do something that makes you nervous
-3. Say a positive affirmation about yourself
-4. Hold the door open for someone
-5. Meditate for 10 mins (sit in silence and listen, pray, or think)
-6. Listen to 2 audios
-7. Read for 15 mins
-8. Share your story (Prospect or Customer)
-9. Don't hit snooze
-10. Tell someone you love them, and why
-11. Do 50 pushups or 50 air squats
-12. Get outside for 10 minutes
+1. Do something that makes you nervous
+2. Say a positive affirmation about yourself
+3. Hold the door open for someone
+4. Meditate for 10 mins (sit in silence and listen, pray, or think)
+5. Listen to 2 audios
+6. Read for 15 mins
+7. Share your story (Prospect or Customer)
+8. Don't hit snooze
+9. Tell someone you love them, and why
+10. Do 50 pushups or 50 air squats
 
 Weekly, 3 pts each:
 1. Check in via FaceTime with a family member or old friend
@@ -262,7 +264,7 @@ Monthly, 5 pts each:
 them exactly as written.
 
 The organizer is still adjusting this list and the copy. Nothing in code or tests may
-hard-code the default counts (12 / 6 / 2), the maximum score (472) or a label's text:
+hard-code the default counts (10 / 6 / 2), the maximum score (410) or a label's text:
 keep the defaults in one data module and have everything else — tests included — read
 them from that module or from `/api/state`.
 
@@ -351,7 +353,9 @@ When `TEST_MODE` is not `"1"` the header is ignored.
     "kickoff_time": "15:00", "checkin_open_time": "15:00", "timezone": "America/Chicago",
     "grace_days": 1,
     "registration_open": true,
-    "join_code_required": false, "announcement": ""
+    "join_code_required": false, "announcement": "",
+    "prize_1": "Custom Branded December Finisher Hoodie",
+    "prize_2": "$50 off Breakthrough Ticket", "prize_3": "$50 off Breakthrough Ticket"
   },
   "phase": {
     "status": "live",                 // before | live | after
@@ -369,10 +373,10 @@ When `TEST_MODE` is not `"1"` the header is ignored.
                                       // when the runtime only has an offset for it ("UTC", "Etc/…")
   },
   "activities": [ { "id": 1, "tier": "daily", "label": "…", "points": 1, "sort": 1 } ],  // active only, by tier then sort
-  "scoring": { "max_points": 472, "daily_count": 12, "weekly_count": 6, "monthly_count": 2,
-               "daily_points_per_day": 12,
+  "scoring": { "max_points": 410, "daily_count": 10, "weekly_count": 6, "monthly_count": 2,
+               "daily_points_per_day": 10,
                // the three parts of max_points, so the UI can show the working:
-               "max_daily": 372,     // sum of daily points × challenge days
+               "max_daily": 310,     // sum of daily points × challenge days
                "max_weekly": 90,     // sum of weekly points × challenge weeks
                "max_monthly": 10 },  // sum of monthly points
   "stats": { "participants": 12, "checkins_today": 7, "total_activities": 431 },
@@ -513,7 +517,7 @@ Audience: team members on their phones, opening it once or twice a day. The dail
 must be fast: open → tap what you did → done. Mobile-first; also good on desktop.
 
 - **No build step, no frameworks.** ES modules. Every piece of user-supplied text (names,
-  goals, announcement, activity labels, why_text) is rendered with
+  goals, announcement, activity labels, why_text, the prizes) is rendered with
   `textContent` or escaped — never interpolated into `innerHTML` unescaped.
 - A strict CSP is served (`script-src 'self'`): no inline `<script>`, no inline event
   handlers. Inline `style` attributes are allowed.
@@ -588,6 +592,14 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      in" signed out and "Check in" signed in, and once check-ins have closed "Sign in" /
      "My results".
      For signed-out visitors, "Why we do this" (`why_text`) sits directly under the hero.
+     Then **Prizes**, immediately in front of the leaderboard, for signed-out and
+     signed-in people alike (on a desktop screen it heads the leaderboard column): the
+     heading "Prizes", the caption "Top 3 on the final leaderboard win", and one compact
+     row per place that has a prize: a place marker ("1st", "2nd", "3rd") in the
+     podium's gold / silver / bronze and the prize text (`prize_1`–`prize_3`) beside
+     it. The text is the organizer's and is only ever set as text, never as markup; a
+     long one wraps inside its row. A place whose prize is empty is left out, and when
+     all three are empty the section does not exist at all: no heading, no gap.
      Then the ranked list (rank, name, points, days logged, streak flame, a bar relative
      to the leader, "logged today" dot). Once three people have points, the top three
      stand on a podium and the list carries on from the fourth, so everybody appears
@@ -624,7 +636,9 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        open the static "Check-ins open Tue, Dec 1 at 3:00 PM Central Time" line;
      - account settings, collapsed by default: edit name / email / optional goal / PIN.
      On later visits a signed-in person still lands on Today by default.
-  4. **Rules** (`#rules`) — exactly two sections, in this order:
+  4. **Rules** (`#rules`) — two sections, plus a third while any prize is set, in this
+     order (with no prize set the view has exactly the first two and ends with the
+     maximum score):
      - **Why we do this** — `why_text`.
      - **How it works** — generated from live settings and scoring, never hard-coded:
        when it runs (with the defaults, where both happen at the same instant, "Runs
@@ -633,11 +647,11 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        "… Check-ins open December 1 at 8:00 AM Central Time; kickoff is at 3:00 PM.");
        join anytime, even mid-month; adapt any activity to your ability; check in each
        day (`timezone_label`) and you can still fill in the previous `grace_days` day(s);
-       "12 daily activities — 1 point each, every day"; "6 weekly activities — 3 points
+       "10 daily activities — 1 point each, every day"; "6 weekly activities — 3 points
        each, once per week (Dec 1–7, 8–14, 15–21, 22–28, 29–31)"; "2 once-this-month
        activities — 5 points each, once in December"; the maximum possible score **with
        its working shown beneath it**, from `scoring` and `phase` and never hard-coded:
-       "Daily 12 × 1 pt × 31 days = 372 · Weekly 6 × 3 pts × 5 weeks = 90 · Monthly
+       "Daily 10 × 1 pt × 31 days = 310 · Weekly 6 × 3 pts × 5 weeks = 90 · Monthly
        2 × 5 pts = 10" (when a tier's activities have different point values, show that
        tier as "Daily 14 pts a day × 31 days = 434" instead, and the monthly tier as
        "Monthly 3 activities = 17"; omit an empty tier). The dots separate parts that
@@ -646,12 +660,14 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        they are all equal, otherwise list the range. In a challenge that spans more
        than one month the monthly tier is called "one-time" ("One time" as a heading,
        "once in the challenge").
+     - **Prizes** — the same caption and rows as on the Leaderboard view, drawn by the
+       same code (`public/js/prizes.js`), under the same rules for empty places.
 - **The team's logo** (`public/brand/invictus.svg`, a single-colour vector) appears in
   exactly two places, both on the Leaderboard (home) view, the way the organizer's
   reference site places a logo — but with **no caption of any kind** (it is not a
   sponsor; never write "sponsor", "presented by" or similar):
   1. **Logo band** — directly under the hero (after the buttons), before "Why we do
-     this" / the leaderboard: a full-width band in the scoreboard ink fill
+     this" / the prizes / the leaderboard: a full-width band in the scoreboard ink fill
      (`background: var(--text)`) with the logo centred in paper colour, about 96 px tall
      on a phone and up to 128 px on desktop, with generous padding above and below.
      On a phone the band runs edge to edge; from 600 px, where the column no longer
@@ -708,9 +724,11 @@ the participant app must look like it.
   Rules. Open every one of them before writing any CSS. Two of them are older than the
   Rules view as it is now and are kept only as a record of the look: the lower half of
   `06-rules.png` shows a third section, and `06b-rules-trackers.png` the box it led to.
-  Both were removed, from the product and from the mock. The Rules view ends with the
+  Both were removed, from the product and from the mock. "How it works" ends with the
   maximum score, and nothing below it in those two images is part of the product or
-  may be built.
+  may be built. (The Prizes section, which follows it when a prize is set, was added
+  later and is in none of the renders; it is built from the same language: a heavy rule
+  and display heading, hairline rows, and the podium's medal colours.)
 - `docs/design/mock.html` + `docs/design/mock.css` — the static source of those renders
   (`mock.html?s=home|join|me|today|board|rules`). Port its structure, class ideas, type
   scale, spacing and component styling into the real app; do not link to `docs/` from
@@ -798,6 +816,10 @@ cobalt for actions, display font for headings and numbers.
   follows the server, so a setting saved from another tab or device is never sent back
   as it was. Signing out with unsaved settings asks first; settings typed when the
   session runs out are put back into the form after the next sign-in.
+  The form has a **Prizes** group: three text inputs labelled "1st place", "2nd place"
+  and "3rd place" (`prize_1`–`prize_3`, `maxlength` 80), saved with the rest of the
+  form, with the help text "Shown on the home page and the Rules page. Leave a place
+  empty to hide it; leave all three empty to hide the section."
 - **Danger zone**: recompute, reset check-ins, reset participants (type RESET to confirm,
   in any letter case; each dialog offers the CSV exports as a record first).
 - Every mutation shows success/failure feedback; server `error.message` is surfaced.
@@ -824,7 +846,9 @@ cobalt for actions, display font for headings and numbers.
   kickoff instant and phase on the start date (one minute before and at the kickoff),
   check-in opening (one minute before and at it; opening before and after the kickoff),
   editable window, streak/best streak, ranking with ties, scoring/max score, CSV
-  quoting, and the schema against the one the live database was created with (it asks
+  quoting, the three prize settings (trimmed, inner whitespace collapsed, at most 80
+  characters, empty allowed, control characters refused, part of the public settings),
+  and the schema against the one the live database was created with (it asks
   for nothing that database lacks, and runs on it without changing anything).
 - API tests against real `wrangler dev` (use `--var TEST_MODE:1 --var ADMIN_PASSWORD:…`,
   a fresh `--persist-to` directory and `X-Test-Now`) covering: join/login/logout, PIN
@@ -835,7 +859,11 @@ cobalt for actions, display font for headings and numbers.
   (no email or PIN material in public payloads), CSRF/content-type guards, every admin
   route, recompute after a points change, exports, resets. A second server runs on a
   database shaped like the live one (section 3), with rows in what is no longer used,
-  and the main flows are repeated there: none of it may show or count.
+  and the main flows are repeated there: none of it may show or count. A third runs on
+  a database that was seeded before the prize settings existed, so it has no rows for
+  them: the defaults appear all the same, for everyone and for the organizer. On the
+  main server a prize is saved and `/api/state` reflects it, a prize that is too long
+  is refused with a message naming the field, and empty prizes are accepted.
 - Unit tests over the site's own files: everything in `public/` has a type the pack
   script knows and resolves every local address it points at, nothing is loaded from
   another host, the `modulepreload` list equals the import graph, the Content-Security-
@@ -846,9 +874,15 @@ cobalt for actions, display font for headings and numbers.
   cover the first day (before check-ins open, between the opening and the kickoff, after
   the kickoff, and a page left open across each moment), the daily check-in (autosave,
   a burst of taps, a failed save and its recovery, the next day, the grace window), the
-  leaderboard, accounts, the Rules view with the maximum score's working, the
+  leaderboard, accounts, the Rules view with the maximum score's working, the prizes
+  (the default three in order with their place markers on the home view and under
+  Rules; markup and an 80-character prize shown as plain text with no sideways scroll
+  at 320 px; one place emptied; all three emptied, leaving no heading on either view and
+  Rules with exactly its two sections; the organizer editing the three fields and the
+  public page following), the
   organizer panel, the end of the challenge, the team's logo, and a
-  deployment without an organizer password. Every page a test opens must stay free of
+  deployment without an organizer password. No test hard-codes the prize wording: the
+  defaults are read from `src/defaults.js` or `/api/state`. Every page a test opens must stay free of
   console errors, failed requests, policy violations and requests to other hosts,
   apart from error answers the test provokes on purpose and declares.
 - `npm test` (unit and API) and `npm run test:e2e` must pass from a clean checkout.

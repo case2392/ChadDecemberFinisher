@@ -37,7 +37,6 @@ export const DEFAULT_POINTS = { daily: 1, weekly: 3, monthly: 5 };
 
 const DEFAULT_LABELS = {
   daily: [
-    'Drink 100 oz of water',
     'Do something that makes you nervous',
     'Say a positive affirmation about yourself',
     'Hold the door open for someone',
@@ -48,7 +47,6 @@ const DEFAULT_LABELS = {
     "Don't hit snooze",
     'Tell someone you love them, and why',
     'Do 50 pushups or 50 air squats',
-    'Get outside for 10 minutes',
   ],
   weekly: [
     'Check in via FaceTime with a family member or old friend',

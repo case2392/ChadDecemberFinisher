@@ -331,6 +331,25 @@ main:focus { outline: 0; }
   color: var(--text); text-wrap: balance;
 }
 
+/* ---------- Prizes ---------- */
+/* Above the leaderboard and under Rules: one row per place, marked in the podium's medal colours. */
+.prizes { margin-top: 36px; }
+.prizes-note { margin-top: 8px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.prize-list { margin-top: 6px; }
+.prize {
+  display: flex; align-items: flex-start; gap: 12px; padding: 9px 0;
+  border-bottom: var(--hairline);
+  --medal: var(--silver); --medal-on: var(--text);
+}
+.prize-1 { --medal: var(--gold); }
+.prize-3 { --medal: var(--bronze); --medal-on: var(--ink-800); }
+.prize-place {
+  flex: none; min-width: 42px; padding: 0 7px; border-radius: 6px;
+  background: var(--medal); color: var(--medal-on);
+  font: 800 16px/24px var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; text-align: center;
+}
+.prize-text { min-width: 0; padding-top: 1px; font-size: 15.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; text-wrap: pretty; }
+
 /* ============================================================ 2. JOIN / SIGN IN */
 .join-head { padding-top: 34px; }
 .join-title { margin-top: 12px; font: 800 36px/0.92 var(--font-display); text-transform: uppercase; text-wrap: balance; }
@@ -795,7 +814,7 @@ button.rank:focus-visible { outline-offset: -3px; }
 
 /* ============================================================ 6. RULES */
 .view-rules .why { margin-top: 14px; }
-.rules-sec { margin-top: 24px; }
+.rules-sec, .view-rules .prizes { margin-top: 24px; }
 .rules-list { margin-top: 4px; }
 .rules-list li {
   position: relative; padding: 7px 0 7px 20px;
@@ -891,8 +910,9 @@ button.rank:focus-visible { outline-offset: -3px; }
      otherwise by its foot, so that no part of it is ever out of reach. */
   .view-board { max-width: 1072px; display: grid; grid-template-columns: 400px minmax(0, 520px); justify-content: space-between; align-items: start; padding-top: 12px; }
   .view-board.is-member .col-hero { position: sticky; top: min(76px, calc(100vh - var(--column-height, 0px) - 24px)); }
-  .col-board .board { padding-top: 28px; }
-  .col-board .board .sec-head { border-top: 0; padding-top: 0; }
+  /* Whatever heads the column, the prizes or else the leaderboard, starts level with the hero and needs no rule. */
+  .col-board > :first-child { margin-top: 0; padding-top: 28px; }
+  .col-board > :first-child .sec-head { border-top: 0; padding-top: 0; }
   /* The logo is larger beside the leaderboard, and the strip runs under both columns. */
   .logo-band .logo-mark { height: 128px; }
   .logo-marquee { grid-column: 1 / -1; }

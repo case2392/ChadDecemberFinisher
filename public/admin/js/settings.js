@@ -29,6 +29,9 @@ const FIELDS = {
     label: 'Announcement', kind: 'textarea', rows: 3, max: 280,
     hint: 'Shows as a banner across the top of the public page. Leave it empty for no banner.',
   },
+  prize_1: { label: '1st place', kind: 'text', max: 80, limitTyping: true },
+  prize_2: { label: '2nd place', kind: 'text', max: 80, limitTyping: true },
+  prize_3: { label: '3rd place', kind: 'text', max: 80, limitTyping: true },
   start_date: { label: 'First day', kind: 'date' },
   end_date: { label: 'Last day', kind: 'date', hint: `Both days count. A challenge can run for at most ${MAX_CHALLENGE_DAYS} days.` },
   checkin_open_time: {
@@ -65,6 +68,11 @@ const GROUPS = [
     keys: ['title', 'subtitle', 'eyebrow', 'tagline', 'why_text', 'announcement'],
   },
   {
+    title: 'Prizes',
+    lead: 'Shown on the home page and the Rules page. Leave a place empty to hide it; leave all three empty to hide the section.',
+    keys: ['prize_1', 'prize_2', 'prize_3'],
+  },
+  {
     title: 'When it runs',
     lead: 'Dates, when check-ins open, the kickoff and how far back people can log.',
     keys: ['start_date', 'end_date', 'checkin_open_time', 'kickoff_time', 'timezone', 'grace_days'],
@@ -94,7 +102,7 @@ function timeZoneNames() {
 }
 
 function control(key) {
-  const { kind, rows } = FIELDS[key];
+  const { kind, rows, max, limitTyping } = FIELDS[key];
   const id = `setting-${key}`;
   if (kind === 'textarea') return h('textarea', { id, class: 'input', rows });
   if (kind === 'switch') return h('input', { id, class: 'switch', type: 'checkbox', role: 'switch' });
@@ -102,7 +110,7 @@ function control(key) {
     return h('input', { id, class: 'input', type: 'text', list: 'timezone-list', autocomplete: 'off', spellcheck: 'false' });
   }
   if (kind === 'number') return h('input', { id, class: 'input input-number', type: 'text', inputmode: 'numeric', autocomplete: 'off' });
-  return h('input', { id, class: kind === 'text' ? 'input' : 'input input-short', type: kind, autocomplete: 'off' });
+  return h('input', { id, class: kind === 'text' ? 'input' : 'input input-short', type: kind, autocomplete: 'off', maxlength: limitTyping ? max : null });
 }
 
 function fieldNode(key) {

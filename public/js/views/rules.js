@@ -1,10 +1,11 @@
-// Rules: why the challenge exists and how it works, written from the live settings and
-// activity list, so it stays true when the organizer edits them.
+// Rules: why the challenge exists, how it works and what the top three win, written from
+// the live settings and activity list, so it stays true when the organizer edits them.
 
 import { el, fill } from '../dom.js';
 import {
   challengeDayLabel, formatNumber, kickoffParts, longDate, openingParts, plural, weekRanges,
 } from '../format.js';
+import { prizesSection } from '../prizes.js';
 import { store } from '../store.js';
 import {
   TIER_KEYS, badgeText, groupByTier, hasMixedPoints, monthScope, monthlyTierNames, pointsEach,
@@ -112,7 +113,8 @@ export function createRulesView() {
       whyKey = state.settings.why_text;
       fill(whySlot, whySection(whyKey));
     }
-    fill(howSlot, howItWorks(state));
+    // The prizes follow "How it works"; with none set, that section closes the page as it always did.
+    fill(howSlot, howItWorks(state), prizesSection(state.settings));
   }
 
   return { el: root, update, destroy() {} };
