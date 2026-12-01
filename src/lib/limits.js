@@ -10,5 +10,4 @@ export const RATE_LIMITS = {
   join: { max: 200, windowSeconds: 3600 },
   login: { max: 300, windowSeconds: 15 * 60 },
   admin_login: { max: 10, windowSeconds: 15 * 60 },
-  uploads: { max: 60, windowSeconds: 3600 },
 };

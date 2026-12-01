@@ -3,7 +3,7 @@
 
 import { requireAdmin } from './auth.js';
 import { requestNow } from './clock.js';
-import { BINARY_TYPE, HttpError, JSON_TYPE, assertTrustedMutation, errorResponse, isMutating, notFound } from './http.js';
+import { HttpError, assertTrustedMutation, errorResponse, isMutating, notFound } from './http.js';
 import { bareDomainRedirect } from './lib/hosts.js';
 import { rateLimitKey } from './lib/ip.js';
 import { ValidationError } from './lib/validate.js';
@@ -36,7 +36,7 @@ function buildContext(request, env, url) {
 async function handleApi(request, env, url) {
   const ctx = buildContext(request, env, url);
   const route = findRoute(request.method, url.pathname);
-  if (isMutating(request.method)) assertTrustedMutation(request, url, route.rawBody ? BINARY_TYPE : JSON_TYPE);
+  if (isMutating(request.method)) assertTrustedMutation(request, url);
   await ensureSchema(ctx.db, ctx.nowIso);
   if (needsAdminSession(url.pathname)) ctx.adminTokenHash = await requireAdmin(ctx);
 

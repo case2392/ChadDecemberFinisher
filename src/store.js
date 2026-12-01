@@ -7,23 +7,16 @@ export const TIER_ORDER = "CASE tier WHEN 'daily' THEN 0 WHEN 'weekly' THEN 1 EL
 
 // What the leaderboard is built from. Public pages are answered from these columns
 // only, so an email address or PIN hash is never even loaded for them.
-const PUBLIC_USER_COLUMNS = `u.id, u.name, u.goal, u.points, u.bonus_points, u.days, u.total_acts,
+const PUBLIC_USER_COLUMNS = `u.id, u.name, u.goal, u.points, u.days, u.total_acts,
   u.last_date, u.run_len, u.best_streak, u.created_at`;
 
-const PRIVATE_USER_COLUMNS = `${PUBLIC_USER_COLUMNS}, u.email, u.bonus_note, u.last_active_at, u.locked_until`;
+const PRIVATE_USER_COLUMNS = `${PUBLIC_USER_COLUMNS}, u.email, u.last_active_at, u.locked_until`;
 
 // Competition rank: one more than the number of people strictly ahead on (score, days).
 const RANK_COLUMN = `1 + (SELECT COUNT(*) FROM users ahead
-  WHERE ahead.points + ahead.bonus_points > u.points + u.bonus_points
-     OR (ahead.points + ahead.bonus_points = u.points + u.bonus_points AND ahead.days > u.days)) AS rank`;
-
-// A row in `uploads` has size 0 while its chunks are still being written (see uploads.js);
-// only finished files are ever counted or listed.
-const UPLOAD_COUNT_COLUMN = '(SELECT COUNT(*) FROM uploads f WHERE f.user_id = u.id AND f.size > 0) AS upload_count';
+  WHERE ahead.points > u.points OR (ahead.points = u.points AND ahead.days > u.days)) AS rank`;
 
 const CHECKIN_COLUMNS = 'c.date, c.acts, c.points, c.daily_count, c.extra_count, c.updated_at';
-const UPLOAD_COLUMNS = 'f.id, f.filename, f.size, f.created_at';
-const NEWEST_UPLOAD_FIRST = 'f.created_at DESC, f.id DESC';
 
 export function activeActivitiesQuery(db) {
   return db.prepare(
@@ -71,13 +64,11 @@ export function publicUserQuery(db, userId) {
 
 /** Everyone, with the private columns the organizer may see. */
 export function allUsersQuery(db) {
-  return db.prepare(`SELECT ${PRIVATE_USER_COLUMNS}, ${UPLOAD_COUNT_COLUMN} FROM users u`);
+  return db.prepare(`SELECT ${PRIVATE_USER_COLUMNS} FROM users u`);
 }
 
 export function userWithRankQuery(db, userId) {
-  return db
-    .prepare(`SELECT ${PRIVATE_USER_COLUMNS}, ${RANK_COLUMN}, ${UPLOAD_COUNT_COLUMN} FROM users u WHERE u.id = ?`)
-    .bind(userId);
+  return db.prepare(`SELECT ${PRIVATE_USER_COLUMNS}, ${RANK_COLUMN} FROM users u WHERE u.id = ?`).bind(userId);
 }
 
 /** The signed-in participant behind a session token, with their rank. */
@@ -108,32 +99,6 @@ export function recentCheckinsQuery(db, limit) {
     `SELECT user_id, date, acts, points, daily_count, extra_count, updated_at
      FROM checkins ORDER BY updated_at DESC LIMIT ?`,
   ).bind(limit);
-}
-
-/** One participant's finished uploads, newest first. */
-export function userUploadsQuery(db, userId) {
-  return db.prepare(
-    `SELECT ${UPLOAD_COLUMNS} FROM uploads f WHERE f.user_id = ? AND f.size > 0 ORDER BY ${NEWEST_UPLOAD_FIRST}`,
-  ).bind(userId);
-}
-
-export function sessionUploadsQuery(db, tokenHash) {
-  return db.prepare(
-    `SELECT ${UPLOAD_COLUMNS}
-     FROM sessions s JOIN uploads f ON f.user_id = s.user_id
-     WHERE s.token_hash = ? AND s.kind = 'user' AND f.size > 0
-     ORDER BY ${NEWEST_UPLOAD_FIRST}`,
-  ).bind(tokenHash);
-}
-
-/** Every finished upload with its owner's name, newest first. */
-export function allUploadsQuery(db) {
-  return db.prepare(
-    `SELECT ${UPLOAD_COLUMNS}, f.user_id, u.name AS user_name
-     FROM uploads f JOIN users u ON u.id = f.user_id
-     WHERE f.size > 0
-     ORDER BY ${NEWEST_UPLOAD_FIRST}`,
-  );
 }
 
 export function rescoreAllCheckinsStatement(db) {

@@ -1,25 +1,22 @@
-// Joining, signing in and out, the participant's own profile, daily check-ins and
-// uploaded tracker files.
+// Joining, signing in and out, the participant's own profile and daily check-ins.
 
 import {
   assertLiveSession, assertPin, endSession, enforceRateLimit, expiredCookie, hashForStorage, prepareSession,
   requireUser, sessionTokenHash, unknownEmailError,
 } from '../auth.js';
 import { assertParticipantMayEdit, saveCheckin } from '../checkins.js';
-import { HttpError, badRequest, conflict, notFound, ok, readJsonObject, unauthenticated } from '../http.js';
+import { HttpError, badRequest, conflict, ok, readJsonObject, unauthenticated } from '../http.js';
 import { parseActivityIds } from '../lib/checkin.js';
 import { computePhase, isValidDate } from '../lib/dates.js';
-import { cleanFileName } from '../lib/uploads.js';
 import {
   cleanEmail, cleanGoal, cleanJoinCode, cleanName, cleanPin, emailKey, joinCodesMatch, nameKey, requireKnownFields,
 } from '../lib/validate.js';
-import { checkinsByDate, ownProfile, streakContext, uploadList } from '../lib/views.js';
+import { checkinsByDate, ownProfile, streakContext } from '../lib/views.js';
 import { parseSettings, settingsQuery } from '../settings.js';
 import {
-  allActivitiesQuery, sessionCheckinsQuery, sessionUploadsQuery, sessionUserQuery, takenField, updateUserStatement,
-  userCheckinsQuery, userUploadsQuery, userWithRankQuery,
+  allActivitiesQuery, sessionCheckinsQuery, sessionUserQuery, takenField, updateUserStatement, userCheckinsQuery,
+  userWithRankQuery,
 } from '../store.js';
-import { deleteOwnUploadStatements, readUploadedFile, storeUpload } from '../uploads.js';
 
 const TAKEN_ERRORS = {
   name: () =>
@@ -37,24 +34,23 @@ const EDIT_TAKEN_ERRORS = {
 };
 
 /** The body shared by /api/me and every route that returns the participant's own state. */
-function meBody(ctx, user, checkinRows, uploadRows, settings) {
+function meBody(ctx, user, checkinRows, settings) {
   return {
     user: ownProfile(user, streakContext(settings, ctx.now)),
     checkins: checkinsByDate(checkinRows, settings),
-    uploads: uploadList(uploadRows),
   };
 }
 
-/** The four reads behind a /api/me body, to append to a batch of writes. */
+/** The three reads behind a /api/me body, to append to a batch of writes. */
 function meQueries(db, userId) {
-  return [userWithRankQuery(db, userId), userCheckinsQuery(db, userId), userUploadsQuery(db, userId), settingsQuery(db)];
+  return [userWithRankQuery(db, userId), userCheckinsQuery(db, userId), settingsQuery(db)];
 }
 
-/** Builds the /api/me body from the last four results of a batch that ended with `meQueries`. */
+/** Builds the /api/me body from the last three results of a batch that ended with `meQueries`. */
 function meBodyFromBatch(ctx, results) {
-  const [users, checkins, uploads, settings] = results.slice(-4).map((result) => result.results);
+  const [users, checkins, settings] = results.slice(-3).map((result) => result.results);
   if (!users[0]) throw unauthenticated();
-  return meBody(ctx, users[0], checkins, uploads, parseSettings(settings));
+  return meBody(ctx, users[0], checkins, parseSettings(settings));
 }
 
 function assertJoinAllowed(settings, joinCode) {
@@ -116,7 +112,7 @@ export async function join(ctx) {
 
   const session = await prepareSession(ctx, 'user');
   const [, created] = await ctx.db.batch([session.insertStatement(userId), userWithRankQuery(ctx.db, userId)]);
-  return ok(meBody(ctx, created.results[0], [], [], settings), { status: 201, cookies: [session.cookie] });
+  return ok(meBody(ctx, created.results[0], [], settings), { status: 201, cookies: [session.cookie] });
 }
 
 export async function login(ctx) {
@@ -150,15 +146,14 @@ export async function logout(ctx) {
 export async function getMe(ctx) {
   const tokenHash = await sessionTokenHash(ctx, 'user');
   if (!tokenHash) throw unauthenticated();
-  const [userResult, checkins, uploads, settings] = await ctx.db.batch([
+  const [userResult, checkins, settings] = await ctx.db.batch([
     sessionUserQuery(ctx.db, tokenHash),
     sessionCheckinsQuery(ctx.db, tokenHash),
-    sessionUploadsQuery(ctx.db, tokenHash),
     settingsQuery(ctx.db),
   ]);
   const user = userResult.results[0];
   assertLiveSession(ctx, user, user?.session_expires_at);
-  return ok(meBody(ctx, user, checkins.results, uploads.results, parseSettings(settings.results)));
+  return ok(meBody(ctx, user, checkins.results, parseSettings(settings.results)));
 }
 
 /** Verifies the current PIN and returns the columns that store the new one. */
@@ -221,10 +216,9 @@ export async function patchMe(ctx) {
 export async function putCheckin(ctx, { date }) {
   const tokenHash = await sessionTokenHash(ctx, 'user');
   if (!tokenHash) throw unauthenticated();
-  const [userResult, checkins, uploads, settingsResult, activities] = await ctx.db.batch([
+  const [userResult, checkins, settingsResult, activities] = await ctx.db.batch([
     sessionUserQuery(ctx.db, tokenHash),
     sessionCheckinsQuery(ctx.db, tokenHash),
-    sessionUploadsQuery(ctx.db, tokenHash),
     settingsQuery(ctx.db),
     allActivitiesQuery(ctx.db),
   ]);
@@ -244,22 +238,5 @@ export async function putCheckin(ctx, { date }) {
     { userId: user.id, date, requestedIds: parseActivityIds(body.activities), settings, asAdmin: false },
     { activities: activities.results, checkinRows: checkins.results },
   );
-  return ok({ ...meBody(ctx, outcome.user, outcome.checkinRows, uploads.results, settings), saved: outcome.saved });
-}
-
-export async function putUpload(ctx) {
-  const user = await requireUser(ctx);
-  const filename = cleanFileName(ctx.url.searchParams.get('name'));
-  await enforceRateLimit(ctx, 'uploads');
-  const bytes = await readUploadedFile(ctx.request);
-  await storeUpload(ctx, user.id, filename, bytes);
-  return ok(meBodyFromBatch(ctx, await ctx.db.batch(meQueries(ctx.db, user.id))));
-}
-
-export async function deleteUpload(ctx, { id }) {
-  const user = await requireUser(ctx);
-  const removal = deleteOwnUploadStatements(ctx.db, id, user.id);
-  const results = await ctx.db.batch([...removal, ...meQueries(ctx.db, user.id)]);
-  if (results[removal.length - 1].meta.changes === 0) throw notFound("We couldn't find that file among your uploads.");
-  return ok(meBodyFromBatch(ctx, results));
+  return ok({ ...meBody(ctx, outcome.user, outcome.checkinRows, settings), saved: outcome.saved });
 }

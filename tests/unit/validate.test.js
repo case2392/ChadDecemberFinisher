@@ -3,9 +3,9 @@ import { describe, test } from 'node:test';
 
 import { DEFAULT_SETTINGS } from '../../src/defaults.js';
 import {
-  MAX_BONUS_POINTS, ValidationError, cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBonusNote,
-  cleanBonusPoints, cleanBoolean, cleanEmail, cleanGoal, cleanJoinCode, cleanName, cleanPin, cleanSettingsPatch,
-  cleanTier, emailKey, joinCodesMatch, nameKey, parseIdList, requireKnownFields,
+  ValidationError, cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBoolean, cleanEmail, cleanGoal,
+  cleanJoinCode, cleanName, cleanPin, cleanSettingsPatch, cleanTier, emailKey, joinCodesMatch, nameKey, parseIdList,
+  requireKnownFields,
 } from '../../src/lib/validate.js';
 
 /** Asserts a ValidationError for `field` whose message is a full sentence a person could read. */
@@ -99,21 +99,6 @@ describe('goal, email and join code', () => {
     }
     assertInvalid(() => cleanEmail(`${'a'.repeat(120)}@example.com`), 'email');
     assertInvalid(() => cleanEmail(5), 'email');
-  });
-
-  test('bonus points are whole numbers from 0 to the cap, with an optional short note', () => {
-    assert.equal(cleanBonusPoints(0), 0);
-    assert.equal(cleanBonusPoints(250), 250);
-    assert.equal(cleanBonusPoints('75'), 75);
-    assert.equal(cleanBonusPoints(MAX_BONUS_POINTS), MAX_BONUS_POINTS);
-    for (const bad of [-1, MAX_BONUS_POINTS + 1, 2.5, 'many', null, undefined, true]) {
-      assertInvalid(() => cleanBonusPoints(bad), 'bonus_points');
-    }
-    assert.equal(cleanBonusNote('  From the  PDF tracker '), 'From the PDF tracker');
-    assert.equal(cleanBonusNote(undefined), '');
-    assert.equal(cleanBonusNote('n'.repeat(140)).length, 140);
-    assertInvalid(() => cleanBonusNote('n'.repeat(141)), 'bonus_note');
-    assertInvalid(() => cleanBonusNote(12), 'bonus_note');
   });
 
   test('join codes ignore case and surrounding spaces', () => {

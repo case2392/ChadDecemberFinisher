@@ -6,8 +6,6 @@ import { TIERS } from './scoring.js';
 
 const MAX_CHALLENGE_DAYS = 62;
 const MIN_ADMIN_PASSWORD_LENGTH = 10;
-export const MAX_BONUS_POINTS = 100_000;
-
 const MAX_ADMIN_PASSWORD_LENGTH = 200;
 const MAX_IDS_PER_LIST = 500;
 const CONTROL_CHARACTER = /\p{Cc}/u;
@@ -28,7 +26,7 @@ function characterCount(text) {
 }
 
 /** Unicode-normalised text without invisible marks, so look-alike spellings compare equal. */
-export function normaliseText(text) {
+function normaliseText(text) {
   return text.normalize('NFC').replace(INVISIBLE_MARKS, '');
 }
 
@@ -129,18 +127,6 @@ export function cleanEmail(value, field = 'email') {
 /** The form of an email used for sign-in and uniqueness: capital letters make no difference. */
 export function emailKey(email) {
   return email.toLowerCase();
-}
-
-/** Points the organizer credits by hand for a tracker that was uploaded instead of logged online. */
-export function cleanBonusPoints(value, field = 'bonus_points') {
-  return wholeNumber(field, 'Points from an uploaded tracker', value, 0, MAX_BONUS_POINTS);
-}
-
-export function cleanBonusNote(value, field = 'bonus_note') {
-  if (value === undefined || value === null) return '';
-  const note = singleLine(field, 'Note', value);
-  requireMaxLength(field, 'Note', note, 140);
-  return note;
 }
 
 export function cleanJoinCode(value, field = 'join_code') {

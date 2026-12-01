@@ -1,5 +1,6 @@
-// Scoring rules that can be worked out without a database: the score, the maximum
-// score, streaks at read time, and leaderboard order and ranks.
+// Scoring rules that can be worked out without a database: the maximum score, streaks
+// at read time, and leaderboard order and ranks. A participant's score is the `points`
+// column of their row: the sum of their check-ins' points.
 
 import { addDays } from './dates.js';
 
@@ -48,18 +49,8 @@ export function currentStreak({ last_date: lastDate, run_len: runLength }, ancho
   return lastDate >= addDays(anchor, -1) ? runLength : 0;
 }
 
-/**
- * A participant's score: the points of their check-ins plus any points the organizer
- * credited by hand (for a paper or Excel tracker that was uploaded instead of logged).
- */
-export function scoreOf({ points, bonus_points: bonusPoints }) {
-  return points + bonusPoints;
-}
-
 function compareStanding(a, b) {
-  const scoreA = scoreOf(a);
-  const scoreB = scoreOf(b);
-  if (scoreA !== scoreB) return scoreB - scoreA;
+  if (a.points !== b.points) return b.points - a.points;
   if (a.days !== b.days) return b.days - a.days;
   const nameA = a.name.toLowerCase();
   const nameB = b.name.toLowerCase();
@@ -76,7 +67,7 @@ export function rankUsers(users) {
   let rank = 0;
   return ordered.map((user, index) => {
     const previous = ordered[index - 1];
-    if (!previous || scoreOf(previous) !== scoreOf(user) || previous.days !== user.days) rank = index + 1;
+    if (!previous || previous.points !== user.points || previous.days !== user.days) rank = index + 1;
     return { ...user, rank };
   });
 }

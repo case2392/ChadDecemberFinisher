@@ -2,7 +2,6 @@
 
 import { hasSessionCookie } from '../auth.js';
 import { notFound, ok } from '../http.js';
-import { uploadLimits } from '../lib/uploads.js';
 import { buildChallenge, buildFeed, buildLeaderboard, buildStats, daysByDate, publicProfile, streakContext } from '../lib/views.js';
 import { parseSettings, publicSettings, settingsQuery } from '../settings.js';
 import { activeActivitiesQuery, publicUserQuery, publicUsersQuery, recentCheckinsQuery, userCheckinsQuery } from '../store.js';
@@ -32,7 +31,6 @@ export async function getState(ctx) {
     stats: buildStats(users, challenge.phase.today),
     leaderboard: buildLeaderboard(users, challenge),
     feed: buildFeed(recentResult.results, users, activities, settings),
-    upload_limits: uploadLimits(),
     // Whether each session cookie came with the request (not whether it is still valid),
     // so a page can skip asking "who am I?" when the answer could only be a 401.
     session_hint: { participant: hasSessionCookie(ctx, 'user'), organizer: hasSessionCookie(ctx, 'admin') },

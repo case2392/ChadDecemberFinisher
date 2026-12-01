@@ -5,7 +5,14 @@ import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from './defaults.js';
 const SCHEMA_VERSION = 1;
 const VERSION_KEY = 'schema_version';
 
-/** Every table and index, each safe to run again on a database that already has it. */
+/**
+ * Every table and index, each safe to run again on a database that already has it.
+ *
+ * A database that an earlier version of this code created keeps the tables and columns
+ * that version made, including ones no longer listed here: nothing is ever altered or
+ * dropped. So that such a database keeps working, every INSERT names its columns and
+ * every SELECT names what it reads.
+ */
 export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS settings (
      key TEXT PRIMARY KEY,
@@ -31,8 +38,6 @@ export const SCHEMA_STATEMENTS = [
      pin_salt TEXT NOT NULL,
      failed_logins INTEGER NOT NULL DEFAULT 0,
      locked_until TEXT,
-     bonus_points INTEGER NOT NULL DEFAULT 0,
-     bonus_note TEXT NOT NULL DEFAULT '',
      points INTEGER NOT NULL DEFAULT 0,
      days INTEGER NOT NULL DEFAULT 0,
      total_acts INTEGER NOT NULL DEFAULT 0,
@@ -67,20 +72,6 @@ export const SCHEMA_STATEMENTS = [
      window_start INTEGER NOT NULL,
      count INTEGER NOT NULL,
      PRIMARY KEY (bucket, key)
-   )`,
-  `CREATE TABLE IF NOT EXISTS uploads (
-     id INTEGER PRIMARY KEY AUTOINCREMENT,
-     user_id INTEGER NOT NULL,
-     filename TEXT NOT NULL,
-     size INTEGER NOT NULL,
-     created_at TEXT NOT NULL
-   )`,
-  'CREATE INDEX IF NOT EXISTS uploads_user_id ON uploads (user_id)',
-  `CREATE TABLE IF NOT EXISTS upload_chunks (
-     upload_id INTEGER NOT NULL,
-     seq INTEGER NOT NULL,
-     data BLOB NOT NULL,
-     PRIMARY KEY (upload_id, seq)
    )`,
 ];
 
