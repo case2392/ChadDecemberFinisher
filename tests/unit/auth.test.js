@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { beforeEach, describe, test } from 'node:test';
 
 import {
-  adminPasswordSource, assertAdminConfigured, assertLiveSession, expiredCookie, hasSessionCookie, hashForStorage,
-  isAdminPassword, prepareSession, unknownEmailError,
+  adminPasswordSource, assertAdminConfigured, assertLiveSession, assertPin, expiredCookie, hasSessionCookie,
+  hashForStorage, isAdminPassword, prepareSession, unknownEmailError,
 } from '../../src/auth.js';
 import { hashToken, verifySecret } from '../../src/crypto.js';
+import { SCHEMA_STATEMENTS } from '../../src/schema.js';
+
+let DatabaseSync = null;
+try {
+  ({ DatabaseSync } = await import('node:sqlite'));
+} catch {
+  // Older Node without the built-in SQLite module: the lockout suite below is skipped.
+}
 
 const NOW = Date.parse('2026-12-10T18:00:00Z');
 
@@ -105,4 +113,95 @@ test('an unknown email is answered exactly like a wrong PIN', async () => {
   const error = await unknownEmailError(context(), '0421');
   assert.deepEqual([error.status, error.code], [401, 'invalid_credentials']);
   assert.match(error.message, /email and PIN/);
+});
+
+/** Just enough of D1's interface, over an in-memory SQLite database, for the statements assertPin runs. */
+function d1Over(database) {
+  const statement = (sql, values = []) => ({
+    bind: (...bound) => statement(sql, bound),
+    execute() {
+      const prepared = database.prepare(sql);
+      if (/^\s*SELECT/i.test(sql)) return { results: prepared.all(...values), meta: { changes: 0 } };
+      return { results: [], meta: { changes: Number(prepared.run(...values).changes) } };
+    },
+    async run() {
+      return this.execute();
+    },
+  });
+  return { prepare: (sql) => statement(sql), batch: async (statements) => statements.map((entry) => entry.execute()) };
+}
+
+describe('the PIN lockout', { skip: DatabaseSync ? false : 'node:sqlite is not available in this version of Node' }, () => {
+  const PIN = '0421';
+  const MINUTE = 60_000;
+  let database;
+  let ctx;
+
+  beforeEach(async () => {
+    database = new DatabaseSync(':memory:');
+    for (const statement of SCHEMA_STATEMENTS) database.exec(statement);
+    ctx = { ...context(), db: d1Over(database) };
+    const { salt, hash } = await hashForStorage(ctx, PIN);
+    database
+      .prepare("INSERT INTO users (name, name_key, email, email_key, pin_hash, pin_salt, created_at) VALUES ('Sam', 'sam', 's@example.com', 's@example.com', ?, ?, ?)")
+      .run(hash, salt, ctx.nowIso);
+  });
+
+  /** The account as a route reads it just before it calls assertPin. */
+  const readAccount = () => ({ ...database.prepare('SELECT id, pin_hash, pin_salt, locked_until FROM users').get() });
+  const stored = () => ({ ...database.prepare('SELECT failed_logins, locked_until FROM users').get() });
+  const later = (minutes) => ({ ...ctx, now: NOW + minutes * MINUTE, nowIso: new Date(NOW + minutes * MINUTE).toISOString() });
+  const lockEnds = new Date(NOW + 15 * MINUTE).toISOString();
+
+  async function wrongPins(count) {
+    for (let attempt = 1; attempt <= count; attempt++) {
+      await assert.rejects(assertPin(ctx, readAccount(), '9999'), { status: 401, code: 'invalid_credentials' });
+    }
+  }
+
+  test('four wrong PINs are counted, the fifth locks the account for 15 minutes', async () => {
+    await wrongPins(4);
+    assert.deepEqual(stored(), { failed_logins: 4, locked_until: null });
+    await assert.rejects(assertPin(ctx, readAccount(), '9999'), (error) => {
+      assert.deepEqual([error.status, error.code], [429, 'locked']);
+      assert.match(error.message, /15 minutes/);
+      return true;
+    });
+    assert.deepEqual(stored(), { failed_logins: 0, locked_until: lockEnds });
+
+    // While it is locked even the right PIN is refused, and nothing more is counted.
+    await assert.rejects(assertPin(later(14), readAccount(), PIN), { code: 'locked', message: /1 minute\b/ });
+    assert.deepEqual(stored(), { failed_logins: 0, locked_until: lockEnds });
+    // Once the lock has run out the count starts again from one.
+    await assert.rejects(assertPin(later(15), readAccount(), '9999'), { code: 'invalid_credentials' });
+    assert.deepEqual(stored(), { failed_logins: 1, locked_until: null });
+    await assertPin(later(15), readAccount(), PIN);
+  });
+
+  test('guesses that arrive together cannot slip past the limit: the sixth is turned away unchecked', async () => {
+    // Six requests read the account at the same moment, all before any of them is counted.
+    const seenUnlocked = Array.from({ length: 6 }, readAccount);
+    for (const account of seenUnlocked.slice(0, 4)) {
+      await assert.rejects(assertPin(ctx, account, '9999'), { code: 'invalid_credentials' });
+    }
+    await assert.rejects(assertPin(ctx, seenUnlocked[4], '9999'), { code: 'locked' });
+    // The sixth carries the right PIN and still believes the account is unlocked.
+    await assert.rejects(assertPin(ctx, seenUnlocked[5], PIN), { status: 429, code: 'locked', message: /15 minutes/ });
+    assert.deepEqual(stored(), { failed_logins: 0, locked_until: lockEnds });
+  });
+
+  test('the right PIN as the fifth attempt in a row gets through and leaves no lock behind', async () => {
+    await wrongPins(4);
+    await assertPin(ctx, readAccount(), PIN);
+    // Whatever the caller goes on to write, or fails to write, the account is not locked.
+    assert.deepEqual(stored(), { failed_logins: 0, locked_until: null });
+  });
+
+  test('the refusal is worded by the caller, and a participant removed meanwhile is simply refused', async () => {
+    const wording = { message: "Your current PIN isn't right.", field: 'current_pin' };
+    await assert.rejects(assertPin(ctx, readAccount(), '9999', wording), { code: 'invalid_credentials', ...wording });
+    const account = readAccount();
+    database.exec('DELETE FROM users');
+    await assert.rejects(assertPin(ctx, account, PIN), { status: 401, code: 'invalid_credentials' });
+  });
 });

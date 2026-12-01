@@ -28,6 +28,14 @@ const TAKEN_ERRORS = {
     new HttpError(409, 'email_taken', 'That email is already registered. Choose "I\'ve joined" to sign in.', { field: 'email' }),
 };
 
+// The same clashes for someone editing their own account. They are signed in already,
+// so the join form's advice to sign in instead would make no sense to them.
+const EDIT_TAKEN_ERRORS = {
+  ...TAKEN_ERRORS,
+  email: () =>
+    new HttpError(409, 'email_taken', 'That email belongs to another account. Use a different one.', { field: 'email' }),
+};
+
 /** The body shared by /api/me and every route that returns the participant's own state. */
 function meBody(ctx, user, checkinRows, uploadRows, settings) {
   return {
@@ -204,7 +212,7 @@ export async function patchMe(ctx) {
     results = await ctx.db.batch([...statements, ...meQueries(ctx.db, user.id)]);
   } catch (error) {
     const taken = takenField(error);
-    if (taken) throw TAKEN_ERRORS[taken]();
+    if (taken) throw EDIT_TAKEN_ERRORS[taken]();
     throw error;
   }
   return ok(meBodyFromBatch(ctx, results));

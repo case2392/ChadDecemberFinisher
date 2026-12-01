@@ -15,6 +15,8 @@ import { toast } from '../toast.js';
 import { whySection } from '../why.js';
 
 const extensionOf = (fileName) => (fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '');
+/** The allowed types that are photos: one that is too big needs different advice than a document. */
+const PHOTO_TYPES = ['jpg', 'jpeg', 'png', 'heic', 'webp'];
 
 function allowedTypesSentence(extensions) {
   const names = extensions.map((extension) => extension.toUpperCase());
@@ -34,7 +36,13 @@ function reasonToRefuse(file, limits) {
   if (file.size === 0) return `“${file.name}” is empty. Check the file and try again.`;
   if (file.size > limits.max_bytes) {
     const limit = formatBytes(limits.max_bytes);
-    return `“${file.name}” is ${formatBytes(file.size)}. The limit is ${limit}: export it smaller, or upload a photo of it instead.`;
+    const size = formatBytes(file.size);
+    // A file a few bytes too big rounds to the limit itself, and "is 5 MB. The limit is 5 MB" explains nothing.
+    const stated = size === limit ? `just over ${limit}` : size;
+    const advice = PHOTO_TYPES.includes(extension)
+      ? 'choose a smaller photo, or upload a screenshot of it instead'
+      : 'export it smaller, or upload a photo of it instead';
+    return `“${file.name}” is ${stated}. The limit is ${limit}: ${advice}.`;
   }
   return null;
 }
@@ -155,6 +163,7 @@ export function createRulesView() {
 
   let whyKey = null;
   let uploading = false;
+  let deleting = false;
   let confirmingDelete = null;
   let wasSignedIn = null;
 
@@ -190,6 +199,15 @@ export function createRulesView() {
       el('span', {}, busy ? 'Uploading…' : 'Upload your finished tracker'));
   }
 
+  /**
+   * How an upload ended. A big file takes a while, and whoever went to another tab
+   * meanwhile is no longer looking at this view: they are told in a toast instead.
+   */
+  function report(kind, message) {
+    if (root.isConnected) showFeedback(kind, message);
+    else toast(message, { error: kind === 'error' });
+  }
+
   async function send(file) {
     if (uploading) return;
     const refusal = reasonToRefuse(file, store.state.upload_limits);
@@ -201,9 +219,9 @@ export function createRulesView() {
     setUploading(true);
     try {
       const body = await uploadTracker(file, onProgress);
-      showFeedback('ok', `Uploaded “${body.uploads[0]?.filename ?? file.name}”. The organizer can see it now.`);
+      report('ok', `Uploaded “${body.uploads[0]?.filename ?? file.name}”. The organizer can see it now.`);
     } catch (error) {
-      showFeedback('error', error.message);
+      report('error', error.message);
     } finally {
       setUploading(false);
     }
@@ -231,7 +249,16 @@ export function createRulesView() {
 
   // ---------------------------------------------------------------- uploaded files
 
+  /** Puts focus on a file's delete button, or on the upload button when that file is gone. */
+  function focusFile(uploadId) {
+    const row = filesSlot.querySelector(`[data-upload-id="${uploadId}"]`);
+    (row?.querySelector('.iconbtn') ?? drop).focus({ preventScroll: true });
+  }
+
   async function remove(upload) {
+    // "Delete" stays on screen until the answer arrives; a second tap must not ask for the same file again.
+    if (deleting) return;
+    deleting = true;
     confirmingDelete = null;
     try {
       await deleteUpload(upload.id);
@@ -240,13 +267,19 @@ export function createRulesView() {
     } catch (error) {
       renderFiles(store.me, store.state);
       showFeedback('error', error.message);
+    } finally {
+      deleting = false;
     }
+    // The pressed button went with the redrawn row; focus is not left on nothing.
+    if (root.isConnected && document.activeElement === document.body) focusFile(upload.id);
   }
 
   function askToDelete(uploadId) {
+    const asked = confirmingDelete;
     confirmingDelete = uploadId;
     renderFiles(store.me, store.state);
-    filesSlot.querySelector('.file-confirm button')?.focus();
+    if (uploadId === null) focusFile(asked);
+    else filesSlot.querySelector('.file-confirm button')?.focus();
   }
 
   function fileRow(upload, timeZone) {
@@ -256,7 +289,7 @@ export function createRulesView() {
         el('button', { class: 'btn btn-danger', type: 'button', onclick: () => remove(upload) }, 'Delete'),
         el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => askToDelete(null) }, 'Keep'))
       : el('button', { class: 'iconbtn', type: 'button', 'aria-label': `Delete ${upload.filename}`, onclick: () => askToDelete(upload.id) }, icon('trash'));
-    return el('li', {},
+    return el('li', { dataset: { uploadId: upload.id } },
       icon('file', 'ic file-ic'),
       el('span', { class: 'file-text' },
         el('b', {}, upload.filename),

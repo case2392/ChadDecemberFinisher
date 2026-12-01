@@ -72,6 +72,8 @@ export function createMeView({ navigate, signOut }) {
 
   let pickedDate = null;
   let opensLine = null;
+  let identityKey = '';
+  let ctaKey = '';
   const stopFitting = refitOnResize(root, () => fitStartLine(opensLine));
 
   // ---------------------------------------------------------------- identity and numbers
@@ -82,6 +84,10 @@ export function createMeView({ navigate, signOut }) {
   }
 
   function renderIdentity({ user }) {
+    // Redrawn only when it changes, so a background refresh does not take focus from "Sign out".
+    const key = JSON.stringify([user.name, user.email]);
+    if (key === identityKey) return;
+    identityKey = key;
     fill(identSlot, el('div', { class: 'ident' },
       el('span', { class: 'avatar', 'aria-hidden': 'true' }, initialOf(user.name)),
       el('div', { class: 'ident-text' }, el('strong', {}, user.name), el('span', {}, breakableEmail(user.email))),
@@ -123,8 +129,11 @@ export function createMeView({ navigate, signOut }) {
       isPickable: (date) => phase.checkins_open && date <= phase.today,
       onPick: pickDay,
     });
+    // Picking a day and every refresh redraw the grid; the day that had keyboard focus keeps it.
+    const focusedDate = calendarSlot.contains(document.activeElement) ? document.activeElement.dataset.date : null;
     fill(calendarSlot, months);
     if (pickedDate) calendarSlot.querySelector(`[data-date="${pickedDate}"]`)?.classList.add('is-picked');
+    if (focusedDate) calendarSlot.querySelector(`[data-date="${focusedDate}"]`)?.focus({ preventScroll: true });
   }
 
   /** A day that can still be edited opens in the check-in; any other shows what was logged. */
@@ -166,6 +175,12 @@ export function createMeView({ navigate, signOut }) {
 
   function renderCta(state) {
     const { phase } = state;
+    // Redrawn only when what it shows changes, so a background refresh does not take focus from the button.
+    const key = JSON.stringify([
+      phase.checkins_open, phase.checkins_open_at, phase.timezone_label, state.settings.timezone, phase.editable_dates, phase.today,
+    ]);
+    if (key === ctaKey) return;
+    ctaKey = key;
     opensLine = null;
     if (!phase.checkins_open) {
       opensLine = buildStartLine('Check-ins open', openingParts(state));

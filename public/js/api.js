@@ -15,15 +15,20 @@ export class ApiError extends Error {
     this.field = field;
   }
 
-  /** True when trying again later could work: no connection, or the server stumbled. */
+  /**
+   * True when trying again later could work: no connection, the server stumbled, the
+   * request was turned away for now (408, 429), or the answer was not this API's at all
+   * (an error or challenge page from the network in front of it).
+   */
   get isTransient() {
-    return this.status === 0 || this.status >= 500 || this.code === 'conflict';
+    return this.status === 0 || this.status >= 500 || this.status === 408 || this.status === 429
+      || this.code === 'conflict' || this.code === 'unreadable';
   }
 }
 
 function errorFromBody(status, body) {
   const detail = body?.error;
-  if (!detail?.message) return new ApiError(status, 'server_error', UNREADABLE_MESSAGE);
+  if (!detail?.message) return new ApiError(status, 'unreadable', UNREADABLE_MESSAGE);
   return new ApiError(status, detail.code, detail.message, detail.field);
 }
 

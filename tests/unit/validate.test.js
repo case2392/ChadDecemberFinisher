@@ -236,6 +236,12 @@ describe('settings', () => {
     assertInvalid(() => patch({ host_name: 'Chad' }), 'host_name');
   });
 
+  test('names every object carries, such as toString, are not settings either', () => {
+    for (const key of ['toString', 'constructor', 'hasOwnProperty', 'valueOf', 'isPrototypeOf']) {
+      assertInvalid(() => patch({ [key]: 'x' }), key);
+    }
+  });
+
   test('text limits', () => {
     assertInvalid(() => patch({ title: '   ' }), 'title');
     assertInvalid(() => patch({ title: 't'.repeat(61) }), 'title');

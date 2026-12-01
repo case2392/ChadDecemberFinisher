@@ -152,6 +152,14 @@ export function openEditParticipant(userId, { focusTrackerPoints = false } = {})
         else showFormError(error, failure.message);
       }
     },
+    // Escape and the close button ask before throwing away what was typed, as the check-in editor does.
+    mayClose: async () => Object.keys(editChanges(readValues(), user)).length === 0 || confirmAction({
+      title: 'Discard your changes?',
+      body: h('p', null, `You changed the details of ${user.name} but have not saved them.`),
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      run: async () => {},
+    }),
   });
 
   if (focusTrackerPoints) {

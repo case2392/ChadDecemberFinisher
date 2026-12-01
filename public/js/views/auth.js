@@ -7,7 +7,6 @@ import {
 } from '../forms.js';
 import { monthName, openingSentence } from '../format.js';
 import { join, signIn, store } from '../store.js';
-import { toast } from '../toast.js';
 
 const TABS = [
   { key: 'join', label: "I'm new" },
@@ -58,14 +57,19 @@ export function createAuthView({ mode, landAfterSignIn }) {
     renderPanel();
   }
 
+  /** Shows a form in the panel. One that is already there stays put, so its focused field keeps the keyboard. */
+  function mount(form) {
+    if (form.parentNode !== panel) fill(panel, form);
+  }
+
   function renderPanel() {
     const { settings } = store.state;
     if (activeTab === 'signin') {
-      fill(panel, signInForm.form);
+      mount(signInForm.form);
     } else if (settings.registration_open) {
       joinForm.codeField.root.hidden = !settings.join_code_required;
       joinForm.note.textContent = joinNote(store.state);
-      fill(panel, joinForm.form);
+      mount(joinForm.form);
     } else {
       fill(panel, el('div', { class: 'auth-closed' },
         el('p', { class: 'notice' }, icon('lock'),
@@ -130,9 +134,8 @@ export function createAuthView({ mode, landAfterSignIn }) {
       withBusyButton(submit, async () => {
         landAfterSignIn('me');
         try {
-          const body = await join(fields);
-          const challenge = [store.state.settings.title, store.state.settings.subtitle].filter(Boolean).join(' ');
-          toast(`You're in, ${body.user.name}. Welcome to ${challenge}.`);
+          // No toast: "My December" is the welcome, and a toast would lie on top of its main button.
+          await join(fields);
         } catch (error) {
           landAfterSignIn(null);
           showServerError(error, { name, email, pin, join_code: codeField }, alert);

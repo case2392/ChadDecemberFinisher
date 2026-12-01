@@ -41,9 +41,16 @@ export const EMAIL_INPUT = {
   type: 'email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', maxlength: 120, required: true,
 };
 
+// What a password manager may suggest for a new PIN. Safari follows these rules; without
+// them it offers a "strong password" of letters and hyphens, which a PIN field cannot keep.
+const NEW_PIN_RULES = 'required: digit; allowed: digit; minlength: 4; maxlength: 8;';
+
 /** Attributes of a PIN field: masked, numeric keypad, and `new-password` or `current-password` for password managers. */
 export function pinInput(autocomplete) {
-  return { type: 'password', inputmode: 'numeric', pattern: '[0-9]*', autocomplete, maxlength: 8, class: 'pin', required: true };
+  return {
+    type: 'password', inputmode: 'numeric', pattern: '[0-9]*', autocomplete, maxlength: 8, class: 'pin', required: true,
+    passwordrules: autocomplete === 'new-password' ? NEW_PIN_RULES : null,
+  };
 }
 
 /** PIN fields accept digits only, whatever the keyboard offers. */

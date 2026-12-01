@@ -80,6 +80,7 @@ export function createBoardView({ openProfile }) {
   heroColumnSize.observe(heroColumn);
 
   let identityKey = '';
+  let ctaKey = '';
   let whyKey = null;
   let lockup = null;
   let feedExpanded = false;
@@ -125,6 +126,10 @@ export function createBoardView({ openProfile }) {
 
   function renderCta(state) {
     const { href, label } = primaryAction(state);
+    // Redrawn only when it changes, so a background refresh does not take focus from these buttons.
+    const key = `${href} ${label}`;
+    if (key === ctaKey) return;
+    ctaKey = key;
     fill(cta,
       el('a', { class: 'btn btn-primary', href }, el('span', {}, label), icon('arrow')),
       el('div', { class: 'cta-row' },
@@ -158,11 +163,12 @@ export function createBoardView({ openProfile }) {
     return { class: className, type: 'button', 'aria-label': label, dataset: { userId: person.id }, onclick: () => openProfile(person.id) };
   }
 
-  function podiumItem(person, position, myId) {
+  /** The medal and the height of the block follow the rank, not the place in the row: people who are level look level. */
+  function podiumItem(person, myId) {
     const isYou = person.id === myId;
     const score = formatTally(person.points);
     return el('li', { class: 'pod-slot' },
-      el('button', profileButton(person, POD_CLASSES[position], rowLabel(person, isYou)),
+      el('button', profileButton(person, POD_CLASSES[Math.min(person.rank, PODIUM_SIZE) - 1], rowLabel(person, isYou)),
         el('span', { class: 'pod-avatar' }, initialOf(person.name), el('i', {}, person.rank)),
         el('span', { class: 'pod-name' }, person.name),
         isYou && youTag(),
@@ -203,7 +209,7 @@ export function createBoardView({ openProfile }) {
     return el('div', { class: 'empty' },
       el('p', { class: 'empty-title' }, before ? 'Be the first one in.' : 'The board is wide open.'),
       el('p', {}, 'No one has joined yet. Add your name and it will be the first one on the leaderboard.'),
-      canJoin && el('a', { class: 'btn btn-primary', href: '#today' }, el('span', {}, 'Join the challenge'), icon('arrow')));
+      canJoin && el('a', { class: 'btn btn-primary', href: '#join' }, el('span', {}, 'Join the challenge'), icon('arrow')));
   }
 
   function rosterNote(state) {
@@ -227,7 +233,7 @@ export function createBoardView({ openProfile }) {
     jump.hidden = myId === null;
 
     fill(podiumSlot, showPodium && el('ol', { class: 'podium', 'aria-label': 'Top three' },
-      people.slice(0, PODIUM_SIZE).map((person, position) => podiumItem(person, position, myId))));
+      people.slice(0, PODIUM_SIZE).map((person) => podiumItem(person, myId))));
 
     if (people.length === 0) {
       fill(listSlot, emptyBoard(state));
@@ -298,6 +304,10 @@ export function createBoardView({ openProfile }) {
       onclick: () => {
         feedExpanded = true;
         renderFeed(store.state);
+        // The button is gone; keyboard and screen-reader users continue at the first item it revealed.
+        const revealed = feedSlot.querySelectorAll('.feed-item')[FEED_PREVIEW_LENGTH];
+        revealed?.setAttribute('tabindex', '-1');
+        revealed?.focus({ preventScroll: true });
       },
     }, `Show ${state.feed.length - shown.length} more`);
     fill(feedSlot, el('section', { class: 'feed', 'aria-label': 'Recent activity' },

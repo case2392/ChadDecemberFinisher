@@ -172,10 +172,14 @@ upload_chunks(upload_id INTEGER, seq INTEGER, data BLOB, PRIMARY KEY(upload_id, 
 - When an admin changes activity points, archives/deletes an activity, or presses
   "Recompute", recompute every check-in's `points/daily_count/extra_count` and every
   user's aggregates. Use set-based SQL (`json_each`) and `DB.batch()`; stay well under
-  50 D1 calls per request.
+  50 D1 calls per request. Only check-ins whose figures change are written (D1 bills
+  rows written).
 - Archived activities are hidden from the check-in list and can't be newly logged, but
-  entries already logged keep counting. An activity that was ever logged cannot be hard
-  deleted (409 → archive instead); tier is immutable after creation.
+  entries already logged keep counting, also when that day is saved again: the app
+  resends the whole day on every tap, so a save keeps an archived id that is already
+  on the date. Once it has been taken off the day it cannot be put back. An activity
+  that was ever logged cannot be hard deleted (409 → archive instead); tier is
+  immutable after creation.
 - The tables also carry `NOT NULL` constraints and indexes on `sessions(user_id)` and
   `uploads(user_id)`.
 - Uploaded files live in D1 because R2 is not enabled on the account: 256 KB chunks in
@@ -298,8 +302,15 @@ All API routes live under `/api/`. JSON in, JSON out, `Cache-Control: no-store`.
   lockout, not the iteration count.)
 - Login throttling: 5 consecutive wrong PINs for an account → `locked_until = now + 15 min`
   (429 `locked`, message says how many minutes remain). Successful login resets the counter.
+  Every attempt is counted before its PIN is checked, by one statement that is refused
+  while the account is locked, so attempts sent at the same moment cannot get past the
+  limit; a correct PIN never leaves a lock behind. The current PIN asked for by
+  `PATCH /api/me` is counted the same way.
   Unknown email and wrong PIN return the *same* `invalid_credentials` response; for an
-  unknown email the PIN is hashed anyway, so the answer takes about as long.
+  unknown email the PIN is hashed anyway, so the answer takes about as long. (Whether
+  an address has joined can still be found out by someone who already knows it: only a
+  registered one ever answers `locked`, and joining with it answers `email_taken`. The
+  address itself is never shown.)
 - A request whose session cookie no longer maps to a live session is answered 401
   together with a `Set-Cookie` that drops the stale cookie.
 - IP rate limits (fixed window, `CF-Connecting-IP`, fall back to `"local"`): join 200/hour,
@@ -366,6 +377,8 @@ When `TEST_MODE` is not `"1"` the header is ignored.
       "joined_at": "2026-11-30T18:00:00.000Z" }
   ],
   "feed": [   // newest first, max 20, merged from recent check-ins and recent joins
+    // "daily" counts the logged daily activities that are on the list now, so it never
+    // exceeds "daily_total"; one archived since still scores in "points".
     { "type": "checkin", "user_id": 4, "name": "Sam", "date": "2026-12-03", "daily": 10,
       "daily_total": 11, "extras": 2, "points": 18, "perfect": false, "at": "…" },
     { "type": "join", "user_id": 9, "name": "Alex", "at": "…" }
@@ -462,7 +475,9 @@ up a second time needs to hear "sign in instead". Joining is allowed in any phas
 `PATCH /api/me` `{ name?, email?, goal?, current_pin?, new_pin? }` → the `GET /api/me`
 body. Changing the PIN requires the correct `current_pin` (401 `invalid_credentials`
 with `field: "current_pin"` otherwise) and signs out the participant's other devices.
-Renaming and changing email must respect uniqueness.
+Renaming and changing email must respect uniqueness (`name_taken`; `email_taken` with a
+sentence of its own, "That email belongs to another account. Use a different one.",
+because someone who is signed in cannot be told to sign in instead).
 
 `PUT /api/checkins/:date` `{ activities: [ids] }` → replaces the participant's check-in
 for that date. Returns the `GET /api/me` body plus
@@ -471,7 +486,8 @@ for that date. Returns the `GET /api/me` body plus
 Duplicated ids are de-duplicated. Errors: `unauthenticated`, `bad_request` (bad date or
 body), `not_started` (before check-ins open; the message says when they open), `closed`
 (date outside the editable window).
-`ignored[].on` is present for the `*_done` reasons.
+`ignored[].on` is present for the `*_done` reasons. `archived` is reported for an
+archived activity that is not already part of that date's check-in; one that is stays.
 
 `PUT /api/uploads?name=<url-encoded file name>` — body is the raw file,
 `Content-Type: application/octet-stream`. Participant session required. Limits: 1 byte to
@@ -528,8 +544,9 @@ also unlocks the account and signs the participant out everywhere.
 `DELETE /api/admin/users/:id` → removes the user, their sessions, check-ins and uploads → overview.
 `GET /api/admin/users/:id/checkins` → `{ ok, user: {…admin fields}, checkins: {same shape as /api/me}, uploads }`.
 `PUT /api/admin/users/:id/checkins/:date` `{ activities }` → same semantics as the
-participant route but any challenge day ≤ today is allowed, and archived activities
-that are already present may stay. Returns `{ ok, user, checkins, saved }`.
+participant route (archived activities already on the day stay, and the organizer can
+take one off), but any challenge day ≤ today is allowed. Returns
+`{ ok, user, checkins, saved }`.
 
 `GET /api/admin/uploads/:id` → the file: `Content-Type: application/octet-stream`,
 `Content-Disposition: attachment` with the stored file name (RFC 5987 `filename*`),
@@ -603,9 +620,14 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      The day switcher and the save indicator stay in view while the list scrolls. On a
      phone, beside the switcher, the failure indicator is shortened to "Retry" (its
      accessible name stays "Couldn't save — retry"), and a notice with the full sentence
-     and a Retry button stays up until the save gets through. A failed save keeps the
+     and a Retry button stays up until the save gets through. On a phone narrower than
+     412 px the idle "Nothing logged yet" is left out beside a two-day switcher, so the
+     switcher is never cut off. A failed save keeps the
      taps, is retried automatically (after 2, 5, 15, then every 30 s, and when the
-     connection returns), and closing the tab meanwhile asks first. With more than two
+     connection returns), and closing the tab meanwhile asks first. A save has failed,
+     rather than been refused, when no answer arrives, on any 5xx, on 408 or 429, and
+     when the answer is not the API's own JSON (an error or challenge page from the
+     network in front of the Worker). With more than two
      days open (`grace_days` > 1) the switcher takes a row of its own and scrolls
      sideways when it has to. If midnight passes while the view is open, someone who
      tapped in the last two minutes stays on the day they were logging and is told so;
@@ -625,15 +647,17 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      Then the ranked list (rank, name, points, days logged, streak flame, a bar relative
      to the leader, "logged today" dot). Once three people have points, the top three
      stand on a podium and the list carries on from the fourth, so everybody appears
-     once; a search hides the podium and filters everyone. Until anybody has points
+     once; medal and block height follow the rank, so people who share a rank stand
+     level; a search hides the podium and filters everyone. Until anybody has points
      there is nothing to rank (the API gives everyone on zero rank 1), so the list is a
      plain roster of who has joined. The signed-in user's row is highlighted and
      reachable with a "Jump to me" control; search and "Jump to me" appear from 8
      participants. Tapping anyone opens a profile sheet with that person's month heatmap
      (from `/api/users/:id`; mention bonus points when non-zero as "includes N pts from
      an uploaded tracker"; another person's unlogged days are shown plain, not marked as
-     missed). Recent activity feed: the 8 newest items, with "Show N more". Refreshes
-     every 60 s while the tab is visible and on tab focus.
+     missed; going back, or to another view, closes the sheet). Recent activity feed:
+     the 8 newest items, with "Show N more". Refreshes every 60 s while the tab is
+     visible and on tab focus, and at once when the person joins or changes their name.
      Figures from 10,000 are shown compactly ("12.4K") in the stat tiles and podium.
   3. **Me** (`#me`), titled "My December" (the month name comes from `start_date`) —
      this is the screen a person lands on **immediately after joining**, so it must
@@ -690,7 +714,8 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        once, inline: Delete / Keep). A file of the wrong type, an empty one or one over
        the size limit is refused with an explanation before anything is sent, using
        `upload_limits` from `/api/state`. The file goes out as the raw request body
-       through `XMLHttpRequest`, which is what can report progress. Signed-out
+       through `XMLHttpRequest`, which is what can report progress. Someone who has
+       left the Rules view when an upload ends is told the outcome in a toast. Signed-out
        visitors see "Join or sign in to upload" instead of the control.
 - **The team's logo** (`public/brand/invictus.svg`, a single-colour vector) appears in
   exactly two places, both on the Leaderboard (home) view, the way the organizer's
@@ -715,7 +740,11 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
   places. The band's logo has the accessible name "Invictus"; the marquee is decorative
   (`aria-hidden="true"`). The logo does not appear in the admin panel.
 - **Join / sign in** — shown in place of Today and Me when signed out, and as a call to
-  action on the leaderboard. Two tabs: "I'm new" and "I've joined".
+  action on the leaderboard. Two tabs: "I'm new" and "I've joined". Me opens on "I've
+  joined"; Today opens on "I'm new", except in a browser that has been signed in
+  before (a member whose session ended), where it opens on "I've joined" too.
+  The fields for a new PIN carry `passwordrules` (digits only, 4–8), so a password
+  manager does not suggest a password the PIN field cannot hold.
   Join: display name ("shown on the leaderboard"), email ("never shown publicly — only
   the organizer sees it"), PIN (numeric keypad, 4–8 digits, with confirm; "you'll use
   your email and this PIN to sign in on another device"), join code when

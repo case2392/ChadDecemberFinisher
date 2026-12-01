@@ -242,6 +242,8 @@ export function createTodayView({ saver, openDate }) {
     saver.flush();
     selectedDate = date;
     update();
+    // The switcher was redrawn with the rest of the view; focus stays on the chosen day.
+    root.querySelector('.seg [aria-pressed="true"]')?.focus({ preventScroll: true });
   }
 
   function lockedRow(activity, otherDate) {
@@ -259,6 +261,8 @@ export function createTodayView({ saver, openDate }) {
     const button = el('button', { class: 'act', type: 'button', 'aria-pressed': 'false', dataset: { id: activity.id }, onclick: () => toggle(activity) },
       el('span', { class: 'box' }, icon('check')),
       el('span', { class: 'act-label', dataset: { label: activity.label } }, el('span', {}, activity.label)),
+      // In a tier of mixed values the heading cannot say what a row is worth, so the row's own name does.
+      showPointsHint && el('span', { class: 'sr-only' }, `, ${plural(activity.points, 'point')}`),
       points);
     parts.rows.set(activity.id, { activity, button });
     return el('li', {}, button);
@@ -289,10 +293,13 @@ export function createTodayView({ saver, openDate }) {
       tier === 'daily' && dailyTools(activities.map((activity) => activity.id)));
   }
 
+  /** After the end, the last days stay open for the grace period: says until when the chosen day does. */
   function lastCallNotice(state) {
     if (state.phase.status !== 'after') return null;
+    const closes = addDays(selectedDate, state.settings.grace_days);
+    const until = closes === state.phase.today ? 'today' : longDate(closes);
     return el('p', { class: 'notice notice-info today-notice' }, icon('alert'),
-      el('span', {}, el('b', {}, 'The challenge has ended.'), ` You can still log ${longDate(selectedDate)} until the end of today.`));
+      el('span', {}, el('b', {}, 'The challenge has ended.'), ` You can still log ${longDate(selectedDate)} until the end of ${until}.`));
   }
 
   function renderCheckin(state) {

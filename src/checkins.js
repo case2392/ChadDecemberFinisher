@@ -46,7 +46,7 @@ async function loadCheckinSnapshot(db, userId) {
   return { activities: activities.results, checkinRows: checkins.results };
 }
 
-function decide({ activities, checkinRows }, { date, requestedIds, settings, asAdmin }) {
+function decide({ activities, checkinRows }, { date, requestedIds, settings }) {
   const activitiesById = new Map(activities.map((activity) => [activity.id, activity]));
   const loggedDays = checkinRows
     .filter((row) => isChallengeDay(row.date, settings))
@@ -59,7 +59,9 @@ function decide({ activities, checkinRows }, { date, requestedIds, settings, asA
     startDate: settings.start_date,
     activitiesById,
     loggedDays,
-    keepArchived: asAdmin ? new Set(alreadyOnThisDate) : new Set(),
+    // The app sends the whole day on every tap, hidden archived entries included, so
+    // dropping them here would take points away from anyone who ticks something else.
+    keepArchived: new Set(alreadyOnThisDate),
   });
   const idsOfTier = (tier) => accepted.filter((id) => activitiesById.get(id).tier === tier);
   return { accepted, ignored, weeklyIds: idsOfTier('weekly'), monthlyIds: idsOfTier('monthly') };

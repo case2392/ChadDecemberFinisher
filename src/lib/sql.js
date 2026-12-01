@@ -2,7 +2,11 @@
 // Worker-specific, so the unit tests can run the very same statements against an
 // in-memory SQLite database.
 
-/** Re-derives points and tier counts of every check-in from the current activities. */
+/**
+ * Re-derives points and tier counts of every check-in from the current activities.
+ * Only rows whose figures actually change are written: D1 bills every row written, and
+ * most recalculations (archiving an activity, pressing "Recalculate") change few or none.
+ */
 export const RESCORE_ALL_CHECKINS_SQL = `
   UPDATE checkins
   SET points = fresh.points, daily_count = fresh.daily_count, extra_count = fresh.extra_count
@@ -15,7 +19,9 @@ export const RESCORE_ALL_CHECKINS_SQL = `
     LEFT JOIN activities a ON a.id = logged.value
     GROUP BY c.user_id, c.date
   ) AS fresh
-  WHERE checkins.user_id = fresh.user_id AND checkins.date = fresh.date`;
+  WHERE checkins.user_id = fresh.user_id AND checkins.date = fresh.date
+    AND (checkins.points IS NOT fresh.points OR checkins.daily_count IS NOT fresh.daily_count
+         OR checkins.extra_count IS NOT fresh.extra_count)`;
 
 /**
  * Rebuilds the leaderboard columns on `users` from the check-ins dated inside the

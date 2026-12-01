@@ -92,19 +92,19 @@ describe('resolveCheckin', () => {
     assert.deepEqual(resolve('2026-12-25', [31], logged).ignored, [{ id: 31, reason: 'monthly_done', on: '2026-12-04' }]);
   });
 
-  test('participants cannot keep an archived activity; admins can keep one already on that date', () => {
+  test('an archived activity is dropped unless the caller says it may stay on that date', () => {
     const logged = [{ date: '2026-12-02', activities: [1, 3, 23] }];
     assert.deepEqual(resolve('2026-12-02', [1, 3, 23], logged).ignored, [
       { id: 3, reason: 'archived' },
       { id: 23, reason: 'archived' },
     ]);
-    const asAdmin = resolve('2026-12-02', [1, 3, 23], logged, { keepArchived: new Set([1, 3, 23]) });
-    assert.deepEqual(asAdmin, { accepted: [1, 3, 23], ignored: [] });
+    const kept = resolve('2026-12-02', [1, 3, 23], logged, { keepArchived: new Set([1, 3, 23]) });
+    assert.deepEqual(kept, { accepted: [1, 3, 23], ignored: [] });
   });
 
   test('nobody can newly log an archived activity', () => {
-    const asAdmin = resolve('2026-12-03', [3], [{ date: '2026-12-02', activities: [3] }], { keepArchived: new Set() });
-    assert.deepEqual(asAdmin, { accepted: [], ignored: [{ id: 3, reason: 'archived' }] });
+    const elsewhere = resolve('2026-12-03', [3], [{ date: '2026-12-02', activities: [3] }], { keepArchived: new Set() });
+    assert.deepEqual(elsewhere, { accepted: [], ignored: [{ id: 3, reason: 'archived' }] });
   });
 
   test('an empty request resolves to an empty check-in', () => {

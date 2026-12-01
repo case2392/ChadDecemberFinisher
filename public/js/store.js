@@ -105,6 +105,11 @@ function readSessionHint() {
   }
 }
 
+/** True when this browser has held a session before, signed in now or not: its owner is a member, not a newcomer. */
+export function hasSignedInBefore() {
+  return readSessionHint() !== null;
+}
+
 function writeSessionHint(value) {
   try {
     localStorage.setItem(SESSION_HINT_KEY, value);
@@ -168,9 +173,22 @@ window.addEventListener('storage', (event) => {
   if (event.newValue === SIGNED_OUT && store.me) applyMe(null, ++lastTicket);
 });
 
-export const join = (fields) => meRequest(() => api('POST', '/api/join', { json: fields }));
+// A new member, or a new name, changes the leaderboard everyone sees: the public state
+// is fetched again at once (not waited for) instead of at the next timed refresh.
+export async function join(fields) {
+  const body = await meRequest(() => api('POST', '/api/join', { json: fields }));
+  refreshState();
+  return body;
+}
+
 export const signIn = (fields) => meRequest(() => api('POST', '/api/login', { json: fields }));
-export const updateAccount = (changes) => meRequest(() => api('PATCH', '/api/me', { json: changes }));
+
+export async function updateAccount(changes) {
+  const body = await meRequest(() => api('PATCH', '/api/me', { json: changes }));
+  if ('name' in changes) refreshState();
+  return body;
+}
+
 export const deleteUpload = (id) => meRequest(() => api('DELETE', `/api/uploads/${id}`));
 
 export const saveCheckin = (date, activityIds, { keepalive = false } = {}) =>

@@ -162,16 +162,19 @@ export function adminUploads(rows) {
 
 function checkinFeedItem(row, name, activeDailyIds) {
   const logged = new Set(JSON.parse(row.acts));
+  // Counted against the list as it is now. The stored daily_count also holds daily
+  // activities archived since, which would read as "11 of 10 daily".
+  const daily = activeDailyIds.filter((id) => logged.has(id)).length;
   return {
     type: 'checkin',
     user_id: row.user_id,
     name,
     date: row.date,
-    daily: row.daily_count,
+    daily,
     daily_total: activeDailyIds.length,
     extras: row.extra_count,
     points: row.points,
-    perfect: activeDailyIds.length > 0 && activeDailyIds.every((id) => logged.has(id)),
+    perfect: activeDailyIds.length > 0 && daily === activeDailyIds.length,
     at: row.updated_at,
   };
 }

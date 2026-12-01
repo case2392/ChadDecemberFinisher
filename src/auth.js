@@ -137,10 +137,35 @@ export function hashForStorage(ctx, secret) {
 }
 
 /**
+ * Counts one PIN attempt against an account, before the PIN is looked at. The statement
+ * only goes through while the account is unlocked, and as the fifth attempt in a row it
+ * sets the lock itself, so however many guesses arrive together, five at most are ever
+ * checked. Resolves to `{ counted, lockedUntil }`: whether this attempt may be checked,
+ * and the lock now on the account (null when there is none, or when the participant
+ * has just been removed).
+ */
+async function countPinAttempt(ctx, userId) {
+  const lockUntil = new Date(ctx.now + LOCK_MINUTES * 60_000).toISOString();
+  const [attempt, account] = await ctx.db.batch([
+    ctx.db
+      .prepare(
+        `UPDATE users SET
+           locked_until = CASE WHEN failed_logins + 1 >= ?1 THEN ?2 ELSE NULL END,
+           failed_logins = CASE WHEN failed_logins + 1 >= ?1 THEN 0 ELSE failed_logins + 1 END
+         WHERE id = ?3 AND (locked_until IS NULL OR locked_until <= ?4)`,
+      )
+      .bind(MAX_FAILED_LOGINS, lockUntil, userId, ctx.nowIso),
+    ctx.db.prepare('SELECT locked_until FROM users WHERE id = ?').bind(userId),
+  ]);
+  return { counted: attempt.meta.changes > 0, lockedUntil: account.results[0]?.locked_until ?? null };
+}
+
+/**
  * Checks a PIN against an account (`{ id, pin_hash, pin_salt, locked_until }`).
  * Throws `locked` while the account is locked, and `invalid_credentials` on a wrong PIN;
- * the fifth wrong PIN in a row locks the account. The counter update is a single
- * statement so parallel guesses cannot slip past the limit.
+ * the fifth wrong PIN in a row locks the account. Every attempt is counted before it is
+ * checked (see countPinAttempt), so parallel guesses cannot slip past the limit. A
+ * correct PIN leaves its attempt counted: the caller's own write clears the count.
  *
  * `wrongPin` words the refusal: `message`, and the `field` of the form it belongs to
  * (sign-in names no field, because a wrong PIN and an unknown email must look the same).
@@ -149,22 +174,22 @@ export async function assertPin(ctx, account, pin, wrongPin = { message: WRONG_P
   if (account.locked_until !== null && account.locked_until > ctx.nowIso) {
     throw lockedError(account.locked_until, ctx.now);
   }
-  if (await verifySecret(pin, account.pin_salt, account.pin_hash, ctx.pepper)) return;
-
-  const lockUntil = new Date(ctx.now + LOCK_MINUTES * 60_000).toISOString();
-  const updated = await ctx.db
-    .prepare(
-      `UPDATE users SET
-         locked_until = CASE WHEN failed_logins + 1 >= ?1 THEN ?2 ELSE locked_until END,
-         failed_logins = CASE WHEN failed_logins + 1 >= ?1 THEN 0 ELSE failed_logins + 1 END
-       WHERE id = ?3
-       RETURNING locked_until`,
-    )
-    .bind(MAX_FAILED_LOGINS, lockUntil, account.id)
-    .first();
-  if (updated && updated.locked_until !== null && updated.locked_until > ctx.nowIso) {
-    throw lockedError(updated.locked_until, ctx.now);
+  const { counted, lockedUntil } = await countPinAttempt(ctx, account.id);
+  if (counted && (await verifySecret(pin, account.pin_salt, account.pin_hash, ctx.pepper))) {
+    // As the fifth attempt in a row this one has just set the lock. The PIN is right,
+    // so the lock comes off here rather than with the caller's write, which can still
+    // fail (a new PIN sent together with a name somebody else has).
+    if (lockedUntil !== null) {
+      await ctx.db
+        .prepare('UPDATE users SET locked_until = NULL WHERE id = ?1 AND locked_until = ?2')
+        .bind(account.id, lockedUntil)
+        .run();
+    }
+    return;
   }
+  // A wrong PIN, or an attempt turned away unchecked because a guess that arrived
+  // alongside it locked the account after `account` was read.
+  if (lockedUntil !== null) throw lockedError(lockedUntil, ctx.now);
   throw invalidCredentials(wrongPin.message, wrongPin.field);
 }
 

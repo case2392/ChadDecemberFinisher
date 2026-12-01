@@ -8,7 +8,7 @@ import { addDays, weekIndexOf } from '../../src/lib/dates.js';
 import { rankUsers } from '../../src/lib/scoring.js';
 import { RESCORE_ALL_CHECKINS_SQL, STORE_CHECKIN_SQL, refreshAggregatesSql } from '../../src/lib/sql.js';
 import { SCHEMA_STATEMENTS } from '../../src/schema.js';
-import { publicUserQuery, userWithRankQuery } from '../../src/store.js';
+import { publicUserQuery, timesLoggedQuery, userWithRankQuery } from '../../src/store.js';
 
 let DatabaseSync = null;
 try {
@@ -274,6 +274,27 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
       assert.deepEqual([row.points, row.daily_count], [2, 2]);
     });
 
+    test('writes only the check-ins whose figures change', () => {
+      const rescore = () => Number(db.prepare(RESCORE_ALL_CHECKINS_SQL).run().changes);
+      store(1, '2026-12-01', [1, 2, WEEKLY_A]);
+      store(1, '2026-12-02', [2, 3]);
+      store(2, '2026-12-01', [2, 3]);
+      assert.equal(rescore(), 0, 'nothing to correct, nothing written');
+
+      db.prepare('UPDATE activities SET archived = 1 WHERE id = 2').run();
+      assert.equal(rescore(), 0, 'archiving changes no score');
+
+      db.prepare('UPDATE activities SET points = 10 WHERE id = 1').run();
+      assert.equal(rescore(), 1, 'only the one check-in that holds the re-pointed activity');
+      assert.equal(checkin(1, '2026-12-01').points, 14);
+
+      // A row whose counts are off is put right even when its points happen to be correct.
+      db.prepare("UPDATE checkins SET daily_count = 0, extra_count = 2 WHERE user_id = 2 AND date = '2026-12-01'").run();
+      assert.equal(rescore(), 1);
+      const fixed = checkin(2, '2026-12-01');
+      assert.deepEqual([fixed.points, fixed.daily_count, fixed.extra_count], [2, 2, 0]);
+    });
+
     test('tier counts are rebuilt and an id with no activity scores nothing', () => {
       const mixed = JSON.stringify([1, WEEKLY_A, MONTHLY_A, UNKNOWN]);
       db.prepare("INSERT INTO checkins VALUES (1, '2026-12-01', ?, 0, 0, 0, ?)").run(mixed, NOW);
@@ -283,6 +304,60 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
       assert.deepEqual([first.points, first.daily_count, first.extra_count], [9, 1, 2]);
       const second = checkin(1, '2026-12-02');
       assert.deepEqual([second.points, second.daily_count, second.extra_count], [0, 0, 0]);
+    });
+  });
+
+  describe('how often each activity was logged', () => {
+    // The statement as the Worker prepares it, run against the in-memory database.
+    const timesLogged = () =>
+      Object.fromEntries(db.prepare(timesLoggedQuery({ prepare: (sql) => sql })).all().map((row) => [row.id, row.times]));
+    const insert = (userId, date, ids) =>
+      db.prepare('INSERT INTO checkins VALUES (?, ?, ?, 0, 0, 0, ?)').run(userId, date, JSON.stringify(ids), NOW);
+
+    test('nothing logged gives no counts at all', () => {
+      assert.deepEqual(timesLogged(), {});
+    });
+
+    test('counts every check-in of every participant, and lists activities nobody logged with 0', () => {
+      insert(1, '2026-12-01', [1, 2, WEEKLY_A]);
+      insert(1, '2026-12-02', [1]);
+      insert(2, '2026-12-01', [1, 2, MONTHLY_A]);
+      assert.deepEqual(timesLogged(), { 1: 3, 2: 2, 3: 0, [WEEKLY_A]: 1, [WEEKLY_B]: 0, [MONTHLY_A]: 1 });
+    });
+
+    test('agrees with unpacking every list, for ids of any length and any mix of days', () => {
+      const insertActivity = db.prepare("INSERT INTO activities (tier, label, points, sort, created_at) VALUES ('daily', ?, 1, ?, ?)");
+      // Ids such as 1, 11, 111 and 21 must never be mistaken for one another.
+      for (let extra = ACTIVITIES.length + 1; extra <= 130; extra++) insertActivity.run(`Activity ${extra}`, extra, NOW);
+      const everyId = db.prepare('SELECT id FROM activities ORDER BY id').all().map((row) => row.id);
+      // A fixed pseudo-random sequence, so a failure can be reproduced.
+      let seed = 20261201;
+      const random = () => {
+        seed = (seed * 48271) % 2147483647;
+        return seed / 2147483647;
+      };
+      for (const userId of [1, 2, addUser('Third'), addUser('Fourth')]) {
+        for (let day = 1; day <= 31; day++) {
+          const share = random();
+          const ids = everyId.filter(() => random() < share * 0.6);
+          if (ids.length > 0) insert(userId, `2026-12-${String(day).padStart(2, '0')}`, ids);
+        }
+      }
+
+      const unpacked = db
+        .prepare('SELECT logged.value AS id, COUNT(*) AS times FROM checkins c, json_each(c.acts) logged GROUP BY logged.value')
+        .all();
+      const expected = Object.fromEntries(everyId.map((id) => [id, 0]));
+      for (const row of unpacked) expected[row.id] = row.times;
+      assert.ok(unpacked.length > 100 && unpacked.some((row) => row.times > 30), 'the sample should be a busy month');
+      assert.deepEqual(timesLogged(), expected);
+    });
+
+    test('an id that is no longer an activity is not counted against another', () => {
+      insert(1, '2026-12-01', [1, UNKNOWN]);
+      insert(2, '2026-12-01', [UNKNOWN]);
+      assert.equal(timesLogged()[1], 1);
+      assert.equal(UNKNOWN in timesLogged(), false);
     });
   });
 

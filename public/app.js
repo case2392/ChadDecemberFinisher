@@ -5,7 +5,9 @@
 import { createCheckinSaver } from './js/checkin-saver.js';
 import { el, fill, icon } from './js/dom.js';
 import { monthName, weekdayDate } from './js/format.js';
-import { loadEverything, now, refreshMe, refreshState, saveCheckin, signOut, store, subscribe } from './js/store.js';
+import {
+  hasSignedInBefore, loadEverything, now, refreshMe, refreshState, saveCheckin, signOut, store, subscribe,
+} from './js/store.js';
 import { monthScope } from './js/tiers.js';
 import { toast } from './js/toast.js';
 import { createAuthView } from './js/views/auth.js';
@@ -117,7 +119,9 @@ function resolveRoute() {
   if (name === 'board') return { view: 'board', tab: 'board' };
   if (name === 'me') return signedIn ? { view: 'me', tab: 'me' } : { view: 'auth', tab: 'me', mode: 'signin' };
   if (name === 'today' || name === 'join') {
-    return signedIn ? { view: 'today', tab: 'today', extra } : { view: 'auth', tab: 'today', mode: 'join' };
+    if (signedIn) return { view: 'today', tab: 'today', extra };
+    // A browser that has been signed in belongs to a member whose session ended: offer sign-in first.
+    return { view: 'auth', tab: 'today', mode: name === 'join' || !hasSignedInBefore() ? 'join' : 'signin' };
   }
   return signedIn ? { view: 'today', tab: 'today' } : { view: 'board', tab: 'board' };
 }
@@ -215,6 +219,8 @@ function renderAnnouncement() {
       onclick: () => {
         shownAnnouncement = '';
         dismissAnnouncement(visible);
+        // The button that had focus is gone with the banner; continue from the top of the view.
+        main.focus({ preventScroll: true });
       },
     }, icon('x'))));
 }
@@ -313,7 +319,11 @@ async function start() {
   subscribe(onStoreChange);
   onStoreChange();
 
-  window.addEventListener('hashchange', () => render({ addressChanged: true }));
+  window.addEventListener('hashchange', () => {
+    // Going back with a profile open leaves the profile too, instead of leaving it over the next view.
+    profileSheet.close();
+    render({ addressChanged: true });
+  });
   // The address hash is the route, so "skip to content" moves focus without touching it.
   document.querySelector('.skip-link').addEventListener('click', (event) => {
     event.preventDefault();

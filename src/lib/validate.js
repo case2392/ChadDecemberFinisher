@@ -244,7 +244,8 @@ function cleanTimeZoneSetting(value) {
 }
 
 function cleanSetting(key, value) {
-  if (key in TEXT_SETTINGS) return cleanTextSetting(key, value);
+  // Own keys only: `in` would also find `toString`, `constructor` and the like.
+  if (Object.hasOwn(TEXT_SETTINGS, key)) return cleanTextSetting(key, value);
   switch (key) {
     case 'start_date': return cleanDateSetting(key, 'Start date', value);
     case 'end_date': return cleanDateSetting(key, 'End date', value);

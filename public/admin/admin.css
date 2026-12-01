@@ -199,6 +199,8 @@ textarea.input { resize: vertical; min-height: 76px; }
 .toast > .ic { color: var(--ok-wash); stroke-width: 3; }
 .toast-text { flex: 1; min-width: 0; padding: 4px 0; }
 .toast-close { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--on-dark-2); }
+/* The cobalt ring would sit on the ink fill, where it is hard to see: paper instead, as on the public site. */
+.toast-close:focus-visible { outline-color: var(--ink-950); }
 @media (hover: hover) { .toast-close:hover { color: var(--ink-950); } }
 /* An error keeps the ink fill and is marked by a red edge, as on the public site. */
 .toast-error { box-shadow: inset 4px 0 0 var(--danger), 0 0 0 2px var(--ink-950), var(--shadow); }
@@ -539,7 +541,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .confirm-word { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--ink-600); }
 .confirm-word label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
 .input-confirm { max-width: 200px; font: 800 22px/1 var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; }
-.input-confirm::placeholder { color: var(--ink-600); opacity: 1; }
+.input-confirm::placeholder { color: var(--text-3); opacity: 1; }
 .backup { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--ink-700); font-size: 14px; }
 .backup-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .backup .btn { background: var(--ink-950); }

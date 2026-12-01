@@ -9,7 +9,10 @@ function showError(message) {
   const error = byId('gate-error');
   error.textContent = message ?? '';
   error.hidden = !message;
-  byId('gate-password').toggleAttribute('aria-invalid', Boolean(message));
+  // The value has to be the word "true": an empty attribute means "not invalid".
+  const password = byId('gate-password');
+  if (message) password.setAttribute('aria-invalid', 'true');
+  else password.removeAttribute('aria-invalid');
 }
 
 /** The server has no password to check against: explain how to set one up instead of a bare error. */

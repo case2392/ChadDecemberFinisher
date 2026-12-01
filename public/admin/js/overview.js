@@ -10,6 +10,7 @@ import { getOverview } from './store.js';
 import { button, copyButton, downloadLink } from './ui.js';
 
 const LIST_PREVIEW = 8;
+const LIST_TOGGLE_ID = 'people-list-toggle';
 const EXPORTS = [
   { type: 'leaderboard', title: 'Leaderboard', text: 'One row per person: rank, score, streaks and email.' },
   { type: 'checkins', title: 'Every logged activity', text: 'One row for each activity someone logged, with its date and points.' },
@@ -100,10 +101,12 @@ function personRow({ name, detail, figure, action }) {
 function previewList(rows) {
   const visible = showFullList ? rows : rows.slice(0, LIST_PREVIEW);
   const toggle = rows.length > LIST_PREVIEW && h('button', {
-    type: 'button', class: 'linkbtn',
+    type: 'button', class: 'linkbtn', id: LIST_TOGGLE_ID,
     onClick: () => {
       showFullList = !showFullList;
       render(getOverview());
+      // The whole section was redrawn: put the keyboard back on this control.
+      document.getElementById(LIST_TOGGLE_ID)?.focus();
     },
   }, showFullList ? 'Show fewer' : `Show all ${rows.length}`);
   return [h('ul', { class: 'people' }, visible), toggle];
@@ -139,10 +142,12 @@ function notLoggedBlock({ users, phase }) {
       ? `Last logged ${formatDay(user.last_date)} · ${relativeDay(user.last_date, phase.today).toLowerCase()}`
       : 'Has not logged a day yet',
     figure: `${formatNumber(user.points)} pts`,
+    // The id lets keyboard focus find the same button again after the list is redrawn behind the editor.
     action: button('Log for them', {
-      class: 'btn-ghost btn-small',
+      class: 'btn-ghost btn-small', id: `log-for-${user.id}`,
       'aria-label': `Log today's check-in for ${user.name}`,
-      onClick: () => openCheckinEditor(user.id, phase.today),
+      // No date is passed on: the editor asks the server what today is, in case this list is from yesterday.
+      onClick: () => openCheckinEditor(user.id),
     }),
   }));
   return block("Hasn't logged today", count,

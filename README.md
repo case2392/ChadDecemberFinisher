@@ -126,6 +126,12 @@ Two secrets are set on the deployed Worker and are not in this repository:
 
 `TEST_MODE` must never be set on the deployed Worker.
 
+The Worker does not redirect plain `http://` requests itself, and a session cookie is
+marked `Secure` only when the request arrived over HTTPS. Make sure **SSL/TLS → Edge
+Certificates → Always Use HTTPS** is switched on for the zone in the Cloudflare
+dashboard, so that nobody signs in over plain HTTP. (It is a setting of the zone and
+cannot be seen from this repository.)
+
 Cloudflare adds its Web Analytics beacon to every page on the production domain. The
 Content-Security-Policy in `public/_headers` allows exactly the two origins it needs
 (`static.cloudflareinsights.com` for the script, `cloudflareinsights.com` for its
@@ -162,8 +168,10 @@ migration either.
 1. Sign in at `/admin/` with `ADMIN_PASSWORD`. If the gate says the password has not
    been set up, the secret is missing: set it and deploy again.
 2. **Settings**: change the organizer password (it is then stored, hashed, in the
-   database and replaces the secret). Check the title, the dates, the timezone, when
-   check-ins open and the kickoff time, and whether a join code is wanted.
+   database and replaces the secret: from then on `ADMIN_PASSWORD` no longer signs in;
+   "The organizer password is lost" below is the way back). Check the title, the dates,
+   the timezone, when check-ins open and the kickoff time, and whether a join code is
+   wanted. Without a join code anybody who has the address can sign up.
 3. **Activities**: check the list, the order and the points. The maximum score with its
    working is at the top.
 4. On the Activities page, download the PDF and Excel trackers once and look at them.
@@ -177,7 +185,31 @@ Everything below is in the organizer panel.
 - **Someone forgot their PIN, or is locked out.** Participants → their row → Reset PIN.
   Choose a random PIN or type one; it is shown once, with a ready-made message to send
   them. The old PIN stops working and they are signed out everywhere. Five wrong PINs
-  lock an account for 15 minutes; the lock in their row unlocks it at once.
+  lock an account for 15 minutes; the lock in their row unlocks it at once. A lock that
+  keeps coming back means somebody keeps guessing that person's PIN: wrong PINs lock
+  the account whoever types them, and a new PIN does not stop the guessing. The person
+  stays signed in on the devices they already use.
+- **The organizer password is lost.** Once a password has been saved from the panel,
+  the `ADMIN_PASSWORD` secret is ignored, so setting the secret again changes nothing.
+  Remove the saved password instead, with exactly this command:
+  ```
+  npx wrangler d1 execute december-finisher --remote --command "DELETE FROM settings WHERE key = 'admin_password_hash'"
+  ```
+  The `ADMIN_PASSWORD` secret signs in again at once, without a deploy (if nobody
+  knows that one either, `npx wrangler secret put ADMIN_PASSWORD` sets a new one).
+  Then save a new password under Settings. Organizer sessions that are already signed
+  in stay signed in. Keep the `WHERE` part exactly as it is: without it the command
+  wipes every setting. (Tried against a local database only.)
+- **The panel answers "Too many attempts" to the right password.** Ten wrong organizer
+  passwords in 15 minutes from one network address block organizer sign-in from that
+  address until the 15 minutes are over. Wait, or sign in over mobile data. A session
+  that is already signed in is not affected and lasts 12 hours, so sign in before a
+  launch event rather than during it.
+- **Sign-ups are refused as full, or strangers are signing up.** Settings → "Maximum
+  participants" (up to 2000) lets people in again at once. A join code (Settings →
+  "Join code", sent out with the link) keeps out everyone who was not given it.
+  Unwanted accounts are removed one at a time under Participants; their uploaded files
+  go with them.
 - **A check-in is wrong or missing.** Participants → their row → Check-ins. Pick the
   day on the calendar (any challenge day up to today), tick what they did, and press
   "Save this day". A weekly activity counts once per challenge week and a monthly one
@@ -195,8 +227,19 @@ Everything below is in the organizer panel.
 - **Stopping sign-ups, or requiring a code.** Settings → "New people can join" and
   "Join code".
 - **Changing the activities mid-month.** Archiving hides an activity and keeps the
-  points already earned for it; changing points re-scores every check-in that includes
-  the activity. The downloadable trackers follow the list automatically.
+  points already earned for it, also for people who go on ticking other things on the
+  same day. Nobody can newly log it, and a participant can no longer take it off a day
+  themselves; you can, under Participants → Check-ins. Changing points re-scores every
+  check-in that includes the activity. The downloadable trackers follow the list
+  automatically.
+- **Leave the first day and the timezone alone once people have logged.** Weeks are
+  counted from the first day. Moving it by anything other than a multiple of 7 days
+  puts days into different weeks, and a weekly activity that then sits twice in one
+  week keeps counting twice until one of those days is saved again; "Recalculate
+  totals" does not undo that. If the first day has to move, move it by whole weeks, or
+  go through the weekly activities of the people affected afterwards. Moving the
+  timezone ahead and back again can leave a check-in dated tomorrow, which nobody can
+  edit until that day has come.
 - **A number looks off.** Danger zone → "Recalculate totals" adds everything up again
   from the saved check-ins. Nothing is deleted.
 
@@ -212,30 +255,121 @@ settings, activities, participants (with PIN hashes, never PINs), check-ins, ses
 and the uploaded tracker files, which are stored in the database in 256 KB pieces.
 Uploads are limited to 5 MB per file, five files per person and 300 MB in total.
 
-To take a full backup as a SQL file:
+The space for uploads is shared: one network address may send 60 files an hour, which is
+enough to fill it. If people are told "The space for uploaded files is full", delete
+junk files under Uploaded trackers, or remove the accounts that hold them.
+
+Change settings through the panel only. A value typed straight into the `settings`
+table is not checked, and a wrong one (a misspelt timezone, say) makes every page fail
+until it is corrected the same way.
+
+### Undoing a mistake
+
+A reset pressed by accident, or anything else that has to be taken back, is undone by
+sending the whole database back in time. Cloudflare keeps point-in-time history for D1
+("Time Travel"):
+
+```
+npx wrangler d1 time-travel info december-finisher
+npx wrangler d1 time-travel restore december-finisher --timestamp=2026-12-14T19:55:00Z
+```
+
+The timestamp is a moment just before the mistake, in UTC (Central time plus six hours
+in December). Everything goes back to that moment, so whatever people logged after it
+is lost as well: act quickly. History is kept for a limited time that depends on the
+Cloudflare plan (30 days at most), so do not leave it for later either. The restore has
+not been rehearsed against the live database from this project.
+
+### A full copy
 
 ```
 npx wrangler d1 export december-finisher --remote --output=backup.sql
 ```
 
-Without `--remote` the command exports the local development database instead. The file
-contains everything, uploaded files included, so it can be large. To load a backup into
-an empty database:
+Without `--remote` the command exports the local development database instead.
+wrangler asks for confirmation first, because the database cannot answer queries while
+the export runs: the site is down for that long, so take copies outside the evening
+check-in hours. The file contains everything, uploaded files included, so it can be
+large. The three CSV exports in the panel are a lighter record of the standings and are
+worth downloading before either reset in the Danger zone.
 
-```
-npx wrangler d1 execute december-finisher --remote --file=backup.sql
-```
+**The copy cannot simply be loaded back.** Once anyone has uploaded a tracker, each
+256 KB piece of a file is one SQL statement of about 520 KB, D1 refuses statements over
+100 KB ("statement too long"), and then nothing at all is loaded. Nor can it be loaded
+into the live database, which already has the tables ("table settings already exists").
+To rebuild the site from a copy:
 
-Cloudflare also keeps point-in-time history for D1; `npx wrangler d1 time-travel info
-december-finisher` shows what can be restored. The three CSV exports in the panel are a
-lighter record of the standings and are worth downloading before either reset in the
-Danger zone.
+1. Download the uploaded trackers that matter from the panel while it still works; the
+   files themselves are not restored. Then take them out of the copy:
+   ```
+   grep -v -e '^INSERT INTO "upload_chunks"' -e '^INSERT INTO "uploads"' backup.sql > backup-without-files.sql
+   ```
+2. Create a new, empty database, and put its name and the id that is printed into
+   `wrangler.jsonc` (`database_name`, `database_id`):
+   ```
+   npx wrangler d1 create december-finisher-restored
+   ```
+3. Load the copy into it, then deploy so the site uses it:
+   ```
+   npx wrangler d1 execute december-finisher-restored --remote --file=backup-without-files.sql
+   npx wrangler deploy
+   ```
+
+Step 1 and the loading in step 3 have been tried against a local database only. Go
+through all of it once with a scratch database before you have to rely on it.
 
 ## Limits worth knowing
 
-- The site runs on the Workers Free plan: about 10 ms of CPU per request. Every request
-  is built to stay inside that, but the largest uploads (close to 5 MB) and their
-  downloads are at the edge of it.
+The site runs on the Workers Free plan. That plan has a limit for each request and
+allowances for each day. The Workers Paid plan (about US$5 a month) raises the limit
+for a request far beyond anything here and replaces the daily allowances with monthly
+ones this site cannot reach, without any change to the code. If the team is larger than
+about 200 people, switch before the launch.
+
+**For each request: about 10 ms of CPU.** Ordinary requests stay well inside it. In
+local measurements two things do not:
+
+- An uploaded file of more than about 2 MB, which is an ordinary phone photo of a paper
+  tracker, and downloading it again: roughly 7 to 8 ms at 2 MB, 12 ms at 3 MB and 19 ms
+  at 5 MB, before the database's own share.
+- The "every logged activity" export once more than about 5,000 activities have been
+  logged: around day 3 for 200 people, day 11 for 50, day 23 for 24. The leaderboard and
+  day-by-day exports stay small all month.
+
+Cloudflare is known to tolerate some overshoot, and whether it refuses these requests
+has not been tried on the live site. To find out, upload a real 4–5 MB photo once and download it
+from the panel. A refusal would be Cloudflare's own "Error 1102" answer in place of
+the saved upload or the file.
+
+**For each day, for the whole account:** 100,000 requests to the Worker, 5 million
+database rows read and 100,000 rows written. They start again at 00:00 UTC, which is
+6:00 PM Central. What uses them:
+
+- *Requests.* Opening the site costs about 30: every file is checked for a newer
+  version on each visit, and an unchanged file still counts. An open page adds one or
+  two a minute and every tick two. That is roughly 3,000 page opens a day for everyone
+  together: plenty for 100 to 200 people, not for 500.
+- *Rows read.* Every leaderboard load reads one row per participant and every saved
+  tick several, so the cost grows with the square of the team's size. By an estimate
+  made before the launch, about 290 people ticking one activity at a time use up the
+  allowance on the first day, about 210 by the end of the month. "Mark all daily" costs
+  about a ninth of what eleven single ticks do. The organizer's overview reads one row
+  per check-in plus one per participant and activity: about 10,000 for 200 people at
+  the end of the month.
+- *Rows written.* About five for each saved tick. "Recalculate totals" and a change of
+  points rewrite the check-ins whose score changes, and one row per participant.
+
+Running out has not been seen on this site. By the plan's terms, Cloudflare answers
+every request with an error page of its own once the requests are used up, and every
+action answers "Something went wrong on our side" once a database allowance is, until
+6:00 PM Central. The Cloudflare dashboard shows what has been used (the Worker's
+metrics, and the D1 database's). Nothing in the Worker limits how often the public
+leaderboard or a check-in save may be called, so a script could use up a day on
+purpose; a rate-limiting rule for `/api/` in the dashboard stops the crude kind (keep
+it generous: a room on one Wi-Fi shares an address).
+
+Also:
+
 - PINs are 4 to 8 digits. What protects them is the lockout, the rate limits and
   `PIN_PEPPER`, not their length.
 - The Excel tracker has been checked in LibreOffice and against the file format, not in

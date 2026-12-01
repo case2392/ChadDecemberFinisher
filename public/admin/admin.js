@@ -2,8 +2,8 @@
 // screen in step with the overview the server sends back after every change.
 
 import { api, setSessionEndedHandler } from './js/api.js';
-import { closeAllDialogs } from './js/dialog.js';
-import { fill, icon } from './js/dom.js';
+import { closeAllDialogs, confirmAction } from './js/dialog.js';
+import { fill, h, icon } from './js/dom.js';
 import { hideGate, initGate, showGate } from './js/gate.js';
 import { clearOverview, getOverview, loadOverview, subscribe } from './js/store.js';
 import { busyWhile, toast } from './js/ui.js';
@@ -19,12 +19,21 @@ const DEFAULT_VIEW = 'overview';
 const STALE_AFTER_MS = 30_000;
 
 const byId = (id) => document.getElementById(id);
+// The title the page comes with, which is right for the gate.
+const GATE_TITLE = document.title;
 let signedIn = false;
 let loadedAt = 0;
 
 function currentView() {
   const name = location.hash.slice(1);
   return name in VIEWS ? name : DEFAULT_VIEW;
+}
+
+/** "Settings · Organizer · December Finisher 2026": the browser tab and the history say which section is open. */
+function showTitle() {
+  const { title, subtitle } = getOverview().settings;
+  const section = byId(`title-${currentView()}`).textContent;
+  document.title = `${section} · Organizer · ${title} ${subtitle}`.trim();
 }
 
 function showCurrentView() {
@@ -39,6 +48,7 @@ function showCurrentView() {
     }
   }
   VIEWS[name].render(getOverview());
+  showTitle();
 }
 
 function renderMasthead({ settings: challenge, users, uploads }) {
@@ -46,7 +56,6 @@ function renderMasthead({ settings: challenge, users, uploads }) {
   byId('brand-subtitle').textContent = challenge.subtitle;
   byId('count-participants').textContent = users.length;
   byId('count-trackers').textContent = uploads.length;
-  document.title = `Organizer · ${challenge.title} ${challenge.subtitle}`.trim();
 }
 
 function enterApp() {
@@ -57,16 +66,24 @@ function enterApp() {
   byId('app').hidden = false;
   renderMasthead(getOverview());
   showCurrentView();
+  // The gate's button, which had the keyboard, is gone: carry on from the top of the section.
+  byId('main').focus({ preventScroll: true });
 }
 
-/** Back to the gate, leaving no participant data in the page behind it. */
-function leaveApp(reason) {
+/**
+ * Back to the gate, leaving no participant data in the page behind it. With
+ * `keepSettingsEdits`, what was typed under Settings and not saved comes back after the
+ * next sign-in.
+ */
+function leaveApp(reason, { keepSettingsEdits = false } = {}) {
   signedIn = false;
   closeAllDialogs();
+  settings.setAside({ keepEdits: keepSettingsEdits });
   clearOverview();
   byId('app').hidden = true;
   for (const key of Object.keys(VIEWS)) fill(byId(`view-${key}`));
   fill(byId('toasts'));
+  document.title = GATE_TITLE;
   showGate(reason);
 }
 
@@ -98,6 +115,16 @@ async function boot() {
 }
 
 async function signOut() {
+  if (settings.hasUnsavedChanges()) {
+    const leave = await confirmAction({
+      title: 'Sign out without saving?',
+      body: h('p', null, 'You changed something under Settings and have not saved it. Signing out discards those changes.'),
+      confirmLabel: 'Sign out',
+      cancelLabel: 'Keep editing',
+      run: async () => {},
+    });
+    if (!leave) return;
+  }
   try {
     await api.post('/api/admin/logout');
   } catch (error) {
@@ -143,9 +170,11 @@ subscribe((data) => {
   if (!signedIn) return;
   renderMasthead(data);
   renderKeepingFocus(data);
+  showTitle();
 });
 setSessionEndedHandler(() => {
-  if (signedIn) leaveApp('Your session has ended. Sign in again to carry on.');
+  // Nobody chose this moment: a text being typed when the 12 hours ran out must not be lost.
+  if (signedIn) leaveApp('Your session has ended. Sign in again to carry on.', { keepSettingsEdits: true });
 });
 initGate(async () => {
   await loadOverview();
@@ -164,6 +193,12 @@ window.addEventListener('beforeunload', (event) => {
   if (signedIn && settings.hasUnsavedChanges()) event.preventDefault();
 });
 byId('sign-out').addEventListener('click', signOut);
+// The sections are picked by the address's hash, so following "#main" would leave the
+// section that is open. The skip link moves the keyboard and nothing else.
+document.querySelector('.skip').addEventListener('click', (event) => {
+  event.preventDefault();
+  byId('main').focus();
+});
 byId('refresh').prepend(icon('refresh'));
 byId('refresh').addEventListener('click', (event) => busyWhile(event.currentTarget, refreshNow));
 byId('boot-retry').addEventListener('click', boot);

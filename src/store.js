@@ -37,10 +37,26 @@ export function allActivitiesQuery(db) {
   );
 }
 
-/** How often each activity appears in any check-in. */
+/**
+ * How often each activity appears in any check-in.
+ *
+ * Counted without json_each: expanding every stored list reads two more rows for each
+ * logged activity, and D1 bills rows read, which made this by far the most expensive
+ * part of the organizer's overview as the month filled up. Instead each participant's
+ * lists are joined into one text, ",1,2,3,,2,5,", and an id is counted by how much
+ * shorter that text gets with every ",id," taken out. That reads one row per check-in
+ * plus one per activity and participant. It relies on `acts` being stored the way the
+ * Worker writes it: a JSON array of numbers without spaces.
+ */
 export function timesLoggedQuery(db) {
   return db.prepare(
-    'SELECT logged.value AS id, COUNT(*) AS times FROM checkins c, json_each(c.acts) logged GROUP BY logged.value',
+    `WITH per_user AS MATERIALIZED (
+       SELECT replace(replace(group_concat(acts, ''), '[', ','), ']', ',') AS logged
+       FROM checkins GROUP BY user_id
+     )
+     SELECT a.id, SUM((length(p.logged) - length(replace(p.logged, ',' || a.id || ',', ''))) / (length(a.id) + 2)) AS times
+     FROM activities a, per_user p
+     GROUP BY a.id`,
   );
 }
 

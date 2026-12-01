@@ -44,6 +44,12 @@ describe('settings shapes', () => {
     assert.equal('schema_version' in settings, false);
   });
 
+  test('a stored row named like something every object carries does not shadow it', () => {
+    const settings = parseSettings([{ key: 'toString', value: '"junk"' }, { key: 'constructor', value: '"junk"' }]);
+    assert.deepEqual(settings, DEFAULT_SETTINGS);
+    assert.equal(Object.hasOwn(settings, 'toString'), false);
+  });
+
   test('a setting that has no row yet reads as its default, so a new setting needs no migration', () => {
     const storedBeforeTheSettingExisted = Object.entries(DEFAULT_SETTINGS)
       .filter(([key]) => key !== 'checkin_open_time')
@@ -220,6 +226,18 @@ describe('feed', () => {
     const withArchived = checkinRow({ acts: JSON.stringify([...DAILY_IDS.slice(1), 9999]), daily_count: count });
     assert.equal(buildFeed([withArchived], users, ACTIVITIES, DEFAULT_SETTINGS)[0].perfect, false);
     assert.equal(buildFeed([full], users, [], DEFAULT_SETTINGS)[0].perfect, false);
+  });
+
+  test('the daily figure never exceeds the total: daily activities archived since are left out of it', () => {
+    const count = DAILY_IDS.length;
+    const archivedSince = 9999;
+    const everything = checkinRow({ acts: JSON.stringify([...DAILY_IDS, archivedSince]), daily_count: count + 1, extra_count: 0, points: count + 1 });
+    const [full] = buildFeed([everything], users, ACTIVITIES, DEFAULT_SETTINGS);
+    assert.deepEqual([full.daily, full.daily_total, full.perfect, full.points], [count, count, true, count + 1]);
+
+    const oneShort = checkinRow({ acts: JSON.stringify([...DAILY_IDS.slice(1), archivedSince]), daily_count: count });
+    const [short] = buildFeed([oneShort], users, ACTIVITIES, DEFAULT_SETTINGS);
+    assert.deepEqual([short.daily, short.daily_total, short.perfect], [count - 1, count, false]);
   });
 
   test('is capped at 20 items and skips rows that no longer count', () => {

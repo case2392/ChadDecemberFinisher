@@ -74,6 +74,8 @@ function setSort(key, direction) {
 function chooseColumn(column) {
   const flipped = sort.direction === 'asc' ? 'desc' : 'asc';
   setSort(column.key, sort.key === column.key ? flipped : column.first);
+  // The headings were rebuilt: put the keyboard back on the one that was pressed.
+  nodes.head.querySelector(`.c-${column.key} .th-sort`).focus();
 }
 
 /** Used by the overview's "locked out" link. */

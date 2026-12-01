@@ -168,6 +168,7 @@ describe('settings', () => {
       [{ registration_open: 'yes' }, 'registration_open'], [{ max_participants: 0 }, 'max_participants'],
       [{ join_code: 'c'.repeat(41) }, 'join_code'], [{ announcement: 'a'.repeat(281) }, 'announcement'],
       [{ admin_password_hash: null }, 'admin_password_hash'], [{ host_name: 'Chad' }, 'host_name'], [{ titel: 'x' }, 'titel'],
+      [{ toString: 'x' }, 'toString'], [{ constructor: 'x' }, 'constructor'], [{ hasOwnProperty: 'h'.repeat(5000) }, 'hasOwnProperty'],
     ];
     for (const [changes, field] of cases) {
       assert.equal(expectError(await put(changes), 400, 'bad_request').field, field, JSON.stringify(changes));
@@ -300,10 +301,21 @@ describe('activities', () => {
     assert.equal(body.scoring.max_points, maxBefore - 6 * body.phase.weeks.length);
     assert.equal((await state()).activities.some((entry) => entry.id === activity.id), false);
 
-    // The participant keeps the points while the day is left alone, but cannot tick it again.
-    const resaved = expectOk(await save(person.client, '2026-12-10', [activity.id, act.dailyA.id]));
-    assert.deepEqual(resaved.saved.ignored, [{ id: activity.id, reason: 'archived' }]);
-    assert.equal(resaved.user.points, 2);
+    // The app sends the whole day again with every tap, the entry it no longer shows
+    // included: the points stay through that, on the participant's route too.
+    const resaved = expectOk(await save(person.client, '2026-12-10', [activity.id, act.dailyA.id, act.dailyB.id]));
+    assert.deepEqual(resaved.saved.activities, [activity.id, act.dailyA.id, act.dailyB.id].sort((a, b) => a - b));
+    assert.deepEqual(resaved.saved.ignored, []);
+    assert.equal(resaved.user.points, 8 + act.dailyB.points);
+
+    // It cannot be logged anywhere new, and once it is taken off the day it cannot come back.
+    const yesterday = expectOk(await save(person.client, '2026-12-09', [activity.id]));
+    assert.deepEqual(yesterday.saved.ignored, [{ id: activity.id, reason: 'archived' }]);
+    const without = expectOk(await save(person.client, '2026-12-10', [act.dailyA.id]));
+    assert.equal(without.user.points, act.dailyA.points);
+    const again = expectOk(await save(person.client, '2026-12-10', [activity.id, act.dailyA.id]));
+    assert.deepEqual(again.saved.ignored, [{ id: activity.id, reason: 'archived' }]);
+    assert.equal(again.user.points, act.dailyA.points);
 
     const restored = expectOk(await challenge.admin.patch(`/api/admin/activities/${activity.id}`, { archived: false }));
     assert.equal(restored.scoring.max_points, maxBefore);

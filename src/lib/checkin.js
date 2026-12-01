@@ -26,7 +26,7 @@ function alreadyCountedOn(activity, date, startDate, loggedDays) {
  * - `activitiesById`: Map of every activity, archived ones included.
  * - `loggedDays`: the participant's existing check-ins, `{ date, activities }`.
  * - `keepArchived`: archived ids allowed to stay because they are already on this date
- *   (only admins get this; nobody can newly log an archived activity).
+ *   (what was logged keeps counting; nobody can newly log an archived activity).
  */
 export function resolveCheckin({ requestedIds, date, startDate, activitiesById, loggedDays, keepArchived = new Set() }) {
   const accepted = [];

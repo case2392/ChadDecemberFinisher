@@ -306,6 +306,30 @@ describe('PIN lockout', () => {
     }
   });
 
+  test('wrong PINs sent all at once are counted like wrong PINs sent one by one', async () => {
+    const person = await joinParticipant({ label: 'Rushed', pin: '0421' });
+    const burst = await Promise.all(Array.from({ length: 20 }, (_, index) => attempt(person.email, String(5000 + index), NOW)));
+    const answers = burst.map((response) => `${response.status} ${response.body.error?.code}`);
+    assert.equal(answers.filter((answer) => answer === '401 invalid_credentials').length, 4, answers.join(', '));
+    assert.equal(answers.filter((answer) => answer === '429 locked').length, 16, answers.join(', '));
+    expectError(await attempt(person.email, '0421', NOW), 429, 'locked');
+    assert.equal(expectOk(await attempt(person.email, '0421', addMinutes(NOW, 15))).user.id, person.id);
+  });
+
+  test('the right PIN never locks the account, even as the fifth attempt of a change that then fails', async () => {
+    const holder = await joinParticipant({ label: 'Holder' });
+    const person = await joinParticipant({ label: 'Fifth', pin: '0421' });
+    for (let wrong = 1; wrong <= 4; wrong++) {
+      expectError(await person.client.patch('/api/me', { current_pin: '9999', new_pin: '1357' }), 401, 'invalid_credentials');
+    }
+    const taken = await person.client.patch('/api/me', { name: holder.name, current_pin: '0421', new_pin: '1357' });
+    expectError(taken, 409, 'name_taken');
+    // The PIN was right, so nothing is locked and the old PIN still stands.
+    expectOk(await attempt(person.email, '0421', NOW));
+    expectOk(await person.client.patch('/api/me', { current_pin: '0421', new_pin: '1357' }));
+    expectOk(await attempt(person.email, '1357', NOW));
+  });
+
   test('an unknown email never reports a lock', async () => {
     const email = uniquePerson('Phantom').email;
     for (let wrong = 1; wrong <= 7; wrong++) {
@@ -332,7 +356,10 @@ describe('editing your own account', () => {
     const taken = await joinParticipant({ label: 'Holder' });
     const { client, name, email } = await joinParticipant({ label: 'Wanter' });
     assert.equal(expectError(await client.patch('/api/me', { name: taken.name.toLowerCase() }), 409, 'name_taken').field, 'name');
-    assert.equal(expectError(await client.patch('/api/me', { email: taken.email.toUpperCase() }), 409, 'email_taken').field, 'email');
+    const emailTaken = expectError(await client.patch('/api/me', { email: taken.email.toUpperCase() }), 409, 'email_taken');
+    assert.equal(emailTaken.field, 'email');
+    // Somebody who is signed in is not sent to the sign-in tab of the join form.
+    assert.equal(emailTaken.message, 'That email belongs to another account. Use a different one.');
     // Re-saving your own name and email, even in different capitals, is not a clash.
     const same = expectOk(await client.patch('/api/me', { name: name.toUpperCase(), email: email.toUpperCase() }));
     assert.deepEqual([same.user.name, same.user.email], [name.toUpperCase(), email.toUpperCase()]);

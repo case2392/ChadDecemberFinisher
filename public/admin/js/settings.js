@@ -74,6 +74,9 @@ const GROUPS = [
 
 let nodes;
 let baseline = null;
+// Edits that were in the form when the organizer session ran out, by key. They go back
+// into the form after the next sign-in.
+let setAsideEdits = {};
 
 function isTimeZone(value) {
   if (!/^[A-Za-z]/.test(value)) return false;
@@ -109,7 +112,9 @@ function fieldNode(key) {
   const node = field({ label: definition.label, hint: definition.hint, control: input, key });
   if (definition.kind === 'switch') node.classList.add('field-switch');
   if (definition.kind === 'textarea') {
-    const counter = h('span', { class: 'counter' });
+    // Hidden from assistive technology: inside the label it would become part of the field's
+    // name, a number that changes with every key. Going over the limit is said by the error line.
+    const counter = h('span', { class: 'counter', 'aria-hidden': 'true' });
     nodes.counters[key] = counter;
     node.querySelector('label').append(counter);
   }
@@ -130,11 +135,13 @@ function readValues() {
   return Object.fromEntries(Object.keys(FIELDS).map((key) => [key, readValue(key)]));
 }
 
+function writeValue(key, value) {
+  if (FIELDS[key].kind === 'switch') nodes.inputs[key].checked = value;
+  else nodes.inputs[key].value = String(value);
+}
+
 function writeValues(settings) {
-  for (const key of Object.keys(FIELDS)) {
-    if (FIELDS[key].kind === 'switch') nodes.inputs[key].checked = settings[key];
-    else nodes.inputs[key].value = String(settings[key]);
-  }
+  for (const key of Object.keys(FIELDS)) writeValue(key, settings[key]);
 }
 
 function changedKeys(values) {
@@ -216,7 +223,12 @@ function calendarWarning(values, calendarChanges, loggedActivities) {
 }
 
 async function sendChanges(changes) {
-  setOverview(await api.put('/api/admin/settings', changes));
+  const data = await api.put('/api/admin/settings', changes);
+  // What was sent is saved now, so it no longer counts as an edit. render() then shows each
+  // of those fields the way the server stored it (it tidies spaces, line breaks and timezone
+  // names), unless the organizer typed on in it while the save was under way.
+  baseline = { ...baseline, ...changes };
+  setOverview(data);
   toast('Settings saved.');
 }
 
@@ -321,6 +333,18 @@ export function hasUnsavedChanges() {
   return baseline !== null && changedKeys(readValues()).length > 0;
 }
 
+/**
+ * Called as the panel returns to the gate. `keepEdits` remembers the unsaved edits for the
+ * next sign-in (the session ended underneath the form); otherwise they are dropped (the
+ * organizer signed out).
+ */
+export function setAside({ keepEdits }) {
+  setAsideEdits = {};
+  if (!keepEdits || baseline === null) return;
+  const values = readValues();
+  for (const key of changedKeys(values)) setAsideEdits[key] = values[key];
+}
+
 export function mount(root) {
   baseline = null;
   nodes = {
@@ -360,10 +384,20 @@ export function mount(root) {
 }
 
 export function render(data) {
-  // Fresh data must not wipe out what the organizer is in the middle of typing.
-  const untouched = baseline === null || changedKeys(readValues()).length === 0;
+  // Fresh data must not wipe out what the organizer is in the middle of typing, so a field
+  // he has edited keeps his text. Every other field follows the server: a setting saved from
+  // another tab or device shows up here, instead of being sent back as it was by the next Save.
+  const previous = baseline;
   baseline = data.settings;
-  if (untouched) writeValues(baseline);
+  if (previous === null) {
+    writeValues({ ...baseline, ...setAsideEdits });
+    setAsideEdits = {};
+  } else {
+    const values = readValues();
+    for (const key of Object.keys(FIELDS)) {
+      if (values[key] === previous[key] && baseline[key] !== previous[key]) writeValue(key, baseline[key]);
+    }
+  }
   nodes.passwordSource.textContent = data.admin_password_source === 'database'
     ? 'You are using a password that was saved from this panel.'
     : 'You are using the password that was set when the site was installed. Changing it here replaces it.';

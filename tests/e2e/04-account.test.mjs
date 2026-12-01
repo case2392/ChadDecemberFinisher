@@ -192,12 +192,15 @@ describe('a session that was ended somewhere else', () => {
       if (new URL(request.url()).pathname === '/api/me') asked.push(request.method());
     });
     site.watch.expectFailure({ status: 401, path: '/api/me' });
-    await site.goto('/');
+    // Each visit is exactly one load. site.goto() would load a page that is already
+    // open twice in a row, and the second load can cut off the first one's answer to
+    // /api/me, so that it is asked again and counted twice.
+    await site.page.reload();
     await site.page.locator('.view-board').waitFor();
     assert.deepEqual(asked, ['GET'], 'the first visit after that finds out');
     assert.deepEqual(await site.context.cookies(), [], 'and the server has taken the dead cookie back');
 
-    await site.goto('/');
+    await site.page.reload();
     await site.page.locator('.view-board').waitFor();
     assert.deepEqual(asked, ['GET'], 'later visits do not ask again');
     site.watch.assertClean();

@@ -10,7 +10,7 @@ export function settingsQuery(db) {
 export function parseSettings(rows) {
   const settings = { ...DEFAULT_SETTINGS };
   for (const { key, value } of rows) {
-    if (key in DEFAULT_SETTINGS) settings[key] = JSON.parse(value);
+    if (Object.hasOwn(DEFAULT_SETTINGS, key)) settings[key] = JSON.parse(value);
   }
   return settings;
 }

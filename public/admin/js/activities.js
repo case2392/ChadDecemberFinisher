@@ -11,10 +11,11 @@ const LABEL_LENGTH = { min: 2, max: 90 };
 
 let root;
 // The one row that is being edited or is asking for confirmation:
-// { id, kind: 'edit' | 'archive' | 'delete', label, points, error }.
+// { id, kind: 'edit' | 'archive' | 'delete', label, points, error, errorField }.
+// `errorField` is the input the error is about, 'label' or 'points'.
 let open = null;
 // What has been typed into each tier's "add" form. `points: null` means "not touched: suggest the usual value".
-const emptyDraft = () => ({ label: '', points: null, error: '' });
+const emptyDraft = () => ({ label: '', points: null, error: '', errorField: 'label' });
 const drafts = Object.fromEntries(TIERS.map((tier) => [tier.key, emptyDraft()]));
 let busy = false;
 
@@ -55,6 +56,24 @@ function pointsProblem(text) {
 
 function tidy(text) {
   return text.replace(/\s+/g, ' ').trim();
+}
+
+/** The first problem with a label and a points text as `{ message, field }`, or null when both are fine. */
+function firstProblem(label, pointsText, pointsOptional = false) {
+  const labelMessage = labelProblem(label);
+  if (labelMessage) return { message: labelMessage, field: 'label' };
+  const pointsMessage = pointsOptional && pointsText === '' ? null : pointsProblem(pointsText);
+  return pointsMessage ? { message: pointsMessage, field: 'points' } : null;
+}
+
+/** Which input a refusal from the server belongs to. These routes rarely say, and then it is shown at the label. */
+function fieldOf(failure) {
+  return failure.field === 'points' ? 'points' : 'label';
+}
+
+/** What ties an input to the error line of its form: described by it, and marked invalid when the error is about it. */
+function errorLink(errorId, state, field) {
+  return { 'aria-describedby': errorId, 'aria-invalid': state.error && state.errorField === field ? 'true' : null };
 }
 
 /** The points most activities of a tier are worth, as the suggestion for a new one. */
@@ -110,7 +129,7 @@ function focusIn(activityId, selector) {
 }
 
 function openRow(activity, kind) {
-  open = { id: activity.id, kind, label: activity.label, points: String(activity.points), error: '' };
+  open = { id: activity.id, kind, label: activity.label, points: String(activity.points), error: '', errorField: 'label' };
   redraw();
   focusIn(activity.id, kind === 'edit' ? 'input' : '.btn-ghost');
 }
@@ -121,10 +140,11 @@ function closeRow(activityId) {
   focusIn(activityId, '[data-tool="edit"], [data-tool="restore"]');
 }
 
-function showOpenRowError(activityId, message) {
+function showOpenRowError(activityId, message, field) {
   open.error = message;
+  open.errorField = field;
   redraw();
-  focusIn(activityId, 'input');
+  focusIn(activityId, `#act-${field}-${activityId}`);
 }
 
 async function move(activity, activeInTier, step) {
@@ -142,9 +162,9 @@ async function move(activity, activeInTier, step) {
 async function saveEdit(activity) {
   const label = tidy(open.label);
   const pointsText = open.points.trim();
-  const problem = labelProblem(label) ?? pointsProblem(pointsText);
+  const problem = firstProblem(label, pointsText);
   if (problem) {
-    showOpenRowError(activity.id, problem);
+    showOpenRowError(activity.id, problem.message, problem.field);
     return;
   }
   const changes = {};
@@ -158,7 +178,7 @@ async function saveEdit(activity) {
     const saved = await change(() => api.patch(`/api/admin/activities/${activity.id}`, changes), { message: 'Saved.', closeOpenRow: true });
     if (saved) focusIn(activity.id, '[data-tool="edit"]');
   } catch (failure) {
-    showOpenRowError(activity.id, failure.message);
+    showOpenRowError(activity.id, failure.message, fieldOf(failure));
   }
 }
 
@@ -193,11 +213,15 @@ function activeRow(activity, activeInTier, tier) {
 
 function editRow(activity, data) {
   const preview = h('p', { class: 'act-preview', 'aria-live': 'polite' });
-  const error = h('p', { class: 'field-error', role: 'alert', hidden: !open.error }, open.error);
+  const errorId = `act-error-${activity.id}`;
+  const error = h('p', { class: 'field-error', id: errorId, role: 'alert', hidden: !open.error }, open.error);
   // A complaint about the last attempt goes away as soon as the organizer starts fixing it.
   const clearError = () => {
     open.error = '';
+    error.textContent = '';
     error.hidden = true;
+    labelInput.removeAttribute('aria-invalid');
+    pointsInput.removeAttribute('aria-invalid');
   };
   const showPreview = () => {
     const typed = open.points.trim();
@@ -210,6 +234,7 @@ function editRow(activity, data) {
   };
   const labelInput = h('input', {
     id: `act-label-${activity.id}`, class: 'input', type: 'text', autocomplete: 'off', value: open.label,
+    ...errorLink(errorId, open, 'label'),
     onInput: (event) => {
       open.label = event.target.value;
       clearError();
@@ -218,6 +243,7 @@ function editRow(activity, data) {
   const pointsInput = h('input', {
     id: `act-points-${activity.id}`, class: 'input input-number', type: 'text', inputmode: 'numeric', autocomplete: 'off',
     value: open.points,
+    ...errorLink(errorId, open, 'points'),
     onInput: (event) => {
       open.points = event.target.value;
       clearError();
@@ -277,19 +303,21 @@ function archivedRow(activity) {
         }))));
 }
 
+/** Redraws with `draft` in the tier's add form and puts the keyboard in it: on the input at fault, else on the label. */
 function redrawAddForm(tier, draft) {
   drafts[tier.key] = draft;
   redraw();
-  root.querySelector(`#add-${tier.key}-label`).focus();
+  root.querySelector(`#add-${tier.key}-${draft.errorField}`).focus();
 }
 
 async function addActivity(tier, form) {
   const draft = drafts[tier.key];
   const label = tidy(draft.label);
   const pointsText = form.elements.points.value.trim();
-  const problem = labelProblem(label) ?? (pointsText === '' ? null : pointsProblem(pointsText));
+  // Points left empty are fine here (see below), so only a filled-in value is checked.
+  const problem = firstProblem(label, pointsText, true);
   if (problem) {
-    redrawAddForm(tier, { ...draft, error: problem });
+    redrawAddForm(tier, { ...draft, error: problem.message, errorField: problem.field });
     return;
   }
   const body = { tier: tier.key, label };
@@ -299,7 +327,7 @@ async function addActivity(tier, form) {
     const added = await change(() => api.post('/api/admin/activities', body), { message: `Added “${label}” to ${tier.name}.` });
     if (added) redrawAddForm(tier, emptyDraft());
   } catch (failure) {
-    redrawAddForm(tier, { ...draft, error: failure.message });
+    redrawAddForm(tier, { ...draft, error: failure.message, errorField: fieldOf(failure) });
   }
 }
 
@@ -307,12 +335,15 @@ function addForm(tier, activeInTier) {
   const draft = drafts[tier.key];
   const labelId = `add-${tier.key}-label`;
   const pointsId = `add-${tier.key}-points`;
-  const error = h('p', { class: 'field-error', id: `${labelId}-error`, role: 'alert', hidden: !draft.error }, draft.error);
+  const errorId = `${labelId}-error`;
+  const error = h('p', { class: 'field-error', id: errorId, role: 'alert', hidden: !draft.error }, draft.error);
   const clearError = () => {
     draft.error = '';
+    error.textContent = '';
     error.hidden = true;
+    for (const input of form.querySelectorAll('input')) input.removeAttribute('aria-invalid');
   };
-  return h('form', {
+  const form = h('form', {
     class: 'add-act', novalidate: true,
     onSubmit: (event) => { event.preventDefault(); addActivity(tier, event.currentTarget); },
   },
@@ -322,7 +353,7 @@ function addForm(tier, activeInTier) {
       h('label', { for: labelId }, 'Label'),
       h('input', {
         id: labelId, name: 'label', class: 'input', type: 'text', autocomplete: 'off', value: draft.label,
-        'aria-describedby': `${labelId}-error`,
+        ...errorLink(errorId, draft, 'label'),
         onInput: (event) => {
           draft.label = event.target.value;
           clearError();
@@ -333,6 +364,7 @@ function addForm(tier, activeInTier) {
       h('input', {
         id: pointsId, name: 'points', class: 'input input-number', type: 'text', inputmode: 'numeric', autocomplete: 'off',
         value: draft.points ?? usualPoints(activeInTier),
+        ...errorLink(errorId, draft, 'points'),
         onInput: (event) => {
           draft.points = event.target.value;
           clearError();
@@ -340,6 +372,7 @@ function addForm(tier, activeInTier) {
       }))),
   error,
   h('button', { type: 'submit', class: 'btn btn-ghost btn-small' }, icon('plus'), h('span', null, 'Add activity')));
+  return form;
 }
 
 function tierSummary(tier, activeInTier) {

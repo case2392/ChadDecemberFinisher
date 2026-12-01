@@ -7,7 +7,7 @@ import { fill, h, icon } from './dom.js';
 import {
   dayOfMonth, diffDays, formatCheckinOpening, formatDay, formatMonthName, formatNumber, listDates, weekdayOf,
 } from './format.js';
-import { findUser, getOverview, loadOverview } from './store.js';
+import { findUser, loadOverview } from './store.js';
 import { TIERS, busyWhile, button, formError, notice, pointsLabel, showFormError, tierBadge, tierBadgeText } from './ui.js';
 
 const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -33,17 +33,9 @@ function sameMembers(set, list) {
 
 class CheckinEditor {
   constructor(user, initialDate) {
-    const { activities, phase, settings, scoring } = getOverview();
-    Object.assign(this, { activities, phase, settings, scoring });
-    this.activityById = new Map(activities.map((activity) => [activity.id, activity]));
-    this.challengeDays = listDates(settings.start_date, settings.end_date);
-    this.lastOpenDay = phase.today < settings.end_date ? phase.today : settings.end_date;
-    this.spansMonths = settings.start_date.slice(0, 7) !== settings.end_date.slice(0, 7);
-
     this.user = user;
+    this.initialDate = initialDate;
     this.checkins = {};
-    // A requested day outside the challenge, or still ahead, falls back to the latest day that can be edited.
-    this.date = this.challengeDays.includes(initialDate) && initialDate <= this.lastOpenDay ? initialDate : this.lastOpenDay;
     this.ticked = new Set();
     this.outcome = null;
 
@@ -70,18 +62,36 @@ class CheckinEditor {
     });
   }
 
+  /** Takes the activities, the calendar and what "today" is from an overview, and settles the day to show. */
+  adopt({ activities, phase, settings, scoring }) {
+    Object.assign(this, { activities, phase, settings, scoring });
+    this.activityById = new Map(activities.map((activity) => [activity.id, activity]));
+    this.challengeDays = listDates(settings.start_date, settings.end_date);
+    this.lastOpenDay = phase.today < settings.end_date ? phase.today : settings.end_date;
+    this.spansMonths = settings.start_date.slice(0, 7) !== settings.end_date.slice(0, 7);
+    // A requested day outside the challenge, or still ahead, falls back to the latest day that can be edited.
+    const wanted = this.initialDate;
+    this.date = this.challengeDays.includes(wanted) && wanted <= this.lastOpenDay ? wanted : this.lastOpenDay;
+  }
+
   async load() {
+    try {
+      // The overview is asked for afresh, not taken from the page: a panel left open
+      // overnight still believes it is yesterday, and "today" would be logged on the wrong day.
+      const [overview, { user, checkins }] = await Promise.all([
+        loadOverview(),
+        api.get(`/api/admin/users/${this.user.id}/checkins`),
+      ]);
+      this.adopt(overview);
+      Object.assign(this, { user, checkins });
+    } catch (failure) {
+      fill(this.dialog.body, notice('danger', h('p', null, failure.message)));
+      return;
+    }
     if (!this.phase.checkins_open) {
       fill(this.dialog.body, notice('info',
         h('p', null, h('b', null, 'Nothing can be logged yet.')),
         h('p', null, `Check-ins open ${formatCheckinOpening(this.phase, this.settings)}. Until then this goes for you as well as for participants.`)));
-      return;
-    }
-    try {
-      const { user, checkins } = await api.get(`/api/admin/users/${this.user.id}/checkins`);
-      Object.assign(this, { user, checkins });
-    } catch (failure) {
-      fill(this.dialog.body, notice('danger', h('p', null, failure.message)));
       return;
     }
     fill(this.dialog.body,
@@ -197,8 +207,13 @@ class CheckinEditor {
   /** What the last save did, shown above the list of the day it was for. */
   outcomeNotice() {
     if (this.outcome?.date !== this.date) return null;
-    const { ignored, points } = this.outcome;
     const day = formatDay(this.date);
+    if (this.outcome.changedElsewhere) {
+      return notice('warn',
+        h('p', null, h('b', null, `Not saved: ${day} was changed while you had it open.`)),
+        h('p', null, `Most likely ${this.user.name} has just logged it. Below is what is saved now. If your change is still needed, make it again and save.`));
+    }
+    const { ignored, points } = this.outcome;
     if (ignored.length === 0) {
       return notice('ok', h('p', null, `Saved for ${this.user.name}: ${day} now counts ${pointsLabel(points)}.`));
     }
@@ -221,9 +236,17 @@ class CheckinEditor {
       this.outcomeNotice(),
       TIERS.map((tier) => this.tierSection(tier)),
       h('div', { class: 'day-tools' },
-        hasDaily && button('Tick all daily', { iconName: 'check', class: 'btn-quiet', onClick: () => this.tickAllDaily() }),
-        button('Clear this day', { iconName: 'x', class: 'btn-quiet', onClick: () => this.clearDay() })));
+        hasDaily && button('Tick all daily', {
+          iconName: 'check', class: 'btn-quiet', dataset: { tool: 'tick-all' }, onClick: () => this.tickAllDaily(),
+        }),
+        button('Clear this day', { iconName: 'x', class: 'btn-quiet', dataset: { tool: 'clear' }, onClick: () => this.clearDay() })));
     this.renderDaySummary();
+  }
+
+  /** Redraws the day after one of the two shortcuts and puts the keyboard back on it: the redraw replaced the button. */
+  renderDayKeepingTool(tool) {
+    this.renderDay();
+    this.nodes.day.querySelector(`[data-tool="${tool}"]`).focus();
   }
 
   /** The parts of the day panel that change with every tick: points, tallies and the save state. */
@@ -236,7 +259,7 @@ class CheckinEditor {
       fill(section.querySelector('.tier-tally'), h('b', null, done), `/${tierActivities.length}`);
     }
     const dirty = this.isDirty;
-    const justSaved = !dirty && this.outcome?.date === this.date;
+    const justSaved = !dirty && this.outcome?.date === this.date && !this.outcome.changedElsewhere;
     this.nodes.save.disabled = !dirty;
     this.nodes.status.textContent = dirty ? 'Not saved yet' : justSaved ? 'Saved' : '';
     this.nodes.status.classList.toggle('is-dirty', dirty);
@@ -255,12 +278,12 @@ class CheckinEditor {
 
   tickAllDaily() {
     for (const activity of this.activitiesFor('daily')) this.ticked.add(activity.id);
-    this.renderDay();
+    this.renderDayKeepingTool('tick-all');
   }
 
   clearDay() {
     this.ticked.clear();
-    this.renderDay();
+    this.renderDayKeepingTool('clear');
   }
 
   showDay(date) {
@@ -291,10 +314,17 @@ class CheckinEditor {
   async save() {
     showFormError(this.nodes.error, null);
     const date = this.date;
+    const path = `/api/admin/users/${this.user.id}/checkins`;
     let result;
     try {
-      result = await busyWhile(this.nodes.save, () =>
-        api.put(`/api/admin/users/${this.user.id}/checkins/${date}`, { activities: [...this.ticked] }));
+      result = await busyWhile(this.nodes.save, async () => {
+        // A save replaces the whole day. If the participant logged it themselves after this
+        // editor loaded it, that would wipe out their entries, so look before saving.
+        const latest = await api.get(path);
+        const savedNow = latest.checkins[date]?.activities ?? [];
+        if (!sameMembers(new Set(this.savedIds), savedNow)) return { ...latest, changedElsewhere: true };
+        return api.put(`${path}/${date}`, { activities: [...this.ticked] });
+      });
     } catch (failure) {
       showFormError(this.nodes.error, failure.message);
       this.renderDaySummary();
@@ -302,7 +332,9 @@ class CheckinEditor {
     }
     this.user = result.user;
     this.checkins = result.checkins;
-    this.outcome = { date, ignored: result.saved.ignored, points: result.saved.points };
+    this.outcome = result.changedElsewhere
+      ? { date, changedElsewhere: true }
+      : { date, ignored: result.saved.ignored, points: result.saved.points };
     this.renderTotals();
     this.showDay(date);
     // The outcome sits above the list, which may be scrolled out of sight after ticking the last rows.
