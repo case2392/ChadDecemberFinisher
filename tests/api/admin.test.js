@@ -148,6 +148,32 @@ describe('settings', () => {
     assert.equal(settings.tagline, EDITABLE_DEFAULTS.tagline, 'settings that were not sent are untouched');
   });
 
+  test('the three prizes are public, tidied on the way in, limited to 80 characters and may be emptied', async (t) => {
+    const prizes = (settings) => [settings.prize_1, settings.prize_2, settings.prize_3];
+    const defaults = prizes(EDITABLE_DEFAULTS);
+    t.after(() => put({ prize_1: defaults[0], prize_2: defaults[1], prize_3: defaults[2] }));
+    assert.deepEqual(prizes((await getState()).settings), defaults);
+    assert.deepEqual(prizes((await overview()).settings), defaults);
+
+    const longest = 'p'.repeat(80);
+    const saved = expectOk(await put({ prize_1: '  A   signed \t jersey ', prize_3: longest }));
+    assert.deepEqual(prizes(saved.settings), ['A signed jersey', defaults[1], longest]);
+    assert.deepEqual(prizes((await getState()).settings), ['A signed jersey', defaults[1], longest]);
+
+    for (const [key, place] of [['prize_1', '1st'], ['prize_2', '2nd'], ['prize_3', '3rd']]) {
+      const error = expectError(await put({ [key]: `${longest}p` }), 400, 'bad_request');
+      assert.equal(error.field, key);
+      assert.equal(error.message.includes(`${place} place`) && error.message.includes('at most 80 characters'), true, error.message);
+      assert.equal(expectError(await put({ [key]: `Bad${String.fromCharCode(7)}prize` }), 400, 'bad_request').field, key);
+      assert.equal(expectError(await put({ [key]: 5 }), 400, 'bad_request').field, key);
+    }
+    assert.deepEqual(prizes((await getState()).settings), ['A signed jersey', defaults[1], longest], 'a refused value changes nothing');
+
+    assert.deepEqual(prizes(expectOk(await put({ prize_2: '   ' })).settings), ['A signed jersey', '', longest]);
+    assert.deepEqual(prizes(expectOk(await put({ prize_1: '', prize_2: '', prize_3: '' })).settings), ['', '', '']);
+    assert.deepEqual(prizes((await getState()).settings), ['', '', '']);
+  });
+
   test('the settings object from the overview can be sent back as it is', async () => {
     const { settings } = await overview();
     assert.deepEqual(expectOk(await put(settings)).settings, settings);

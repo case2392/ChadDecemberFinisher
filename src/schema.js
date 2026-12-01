@@ -2,8 +2,8 @@
 
 import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from './defaults.js';
 
-const SCHEMA_VERSION = 1;
-const VERSION_KEY = 'schema_version';
+export const SCHEMA_VERSION = 1;
+export const VERSION_KEY = 'schema_version';
 
 /**
  * Every table and index, each safe to run again on a database that already has it.

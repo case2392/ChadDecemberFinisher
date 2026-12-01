@@ -50,11 +50,14 @@ describe('settings shapes', () => {
   });
 
   test('a setting that has no row yet reads as its default, so a new setting needs no migration', () => {
-    const storedBeforeTheSettingExisted = Object.entries(DEFAULT_SETTINGS)
-      .filter(([key]) => key !== 'checkin_open_time')
+    const addedLater = ['checkin_open_time', 'prize_1', 'prize_2', 'prize_3'];
+    const storedBeforeTheSettingsExisted = Object.entries(DEFAULT_SETTINGS)
+      .filter(([key]) => !addedLater.includes(key))
       .map(([key, value]) => ({ key, value: JSON.stringify(value) }));
-    const settings = parseSettings(storedBeforeTheSettingExisted);
-    assert.equal(settings.checkin_open_time, DEFAULT_SETTINGS.checkin_open_time);
+    const settings = parseSettings(storedBeforeTheSettingsExisted);
+    for (const key of addedLater) assert.equal(settings[key], DEFAULT_SETTINGS[key], key);
+    // A prize the organizer emptied has a row, and stays empty.
+    assert.equal(parseSettings([{ key: 'prize_2', value: '""' }]).prize_2, '');
     assert.deepEqual(parseSettings([]), DEFAULT_SETTINGS);
   });
 
