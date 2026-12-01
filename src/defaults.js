@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   start_date: '2026-12-01',
   end_date: '2026-12-31',
   kickoff_time: '15:00',
-  checkin_open_time: '08:00',
+  checkin_open_time: '15:00',
   timezone: 'America/Chicago',
   grace_days: 1,
   registration_open: true,
@@ -44,6 +44,7 @@ const DEFAULT_LABELS = {
     "Don't hit snooze",
     'Tell someone you love them, and why',
     'Do 50 pushups or 50 air squats',
+    'Get outside for 10 minutes',
   ],
   weekly: [
     'Check in via FaceTime with a family member or old friend',

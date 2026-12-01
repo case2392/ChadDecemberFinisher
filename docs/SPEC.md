@@ -99,7 +99,8 @@ https://cloudflareinsights.com`. Nothing else foreign is allowed, and nothing in
   on `start_date` in the challenge timezone. That instant is the **kickoff**.
 - Phase: `before` (now < kickoff), `live` (now ≥ kickoff and today ≤ end), `after`
   (today > end). The phase drives the elapsed ticker and nothing else.
-- **Check-ins open** at `checkin_open_time` (local wall-clock time, default `08:00`) on
+- **Check-ins open** at `checkin_open_time` (local wall-clock time, default `15:00`, the
+  same moment as the kickoff — the organizer first asked for 08:00 and then moved it) on
   `start_date` — deliberately earlier than the kickoff, so people can start logging on
   the morning of day 1 while the official kickoff, and the ticker, come later that day.
   Whether something can be logged depends on this instant, never on the phase.
@@ -134,7 +135,7 @@ https://cloudflareinsights.com`. Nothing else foreign is allowed, and nothing in
   (score, days) share a rank; next rank skips (1, 2, 2, 4).
 - **Max possible score** = (sum of active daily points × number of challenge days)
   + (sum of active weekly points × number of challenge weeks) + (sum of active monthly points).
-  With the defaults: 11×31 + 18×5 + 10 = **441**.
+  With the defaults: 12×31 + 18×5 + 10 = **472**.
 
 ## 3. Data model (D1)
 
@@ -212,7 +213,7 @@ setting never needs a migration (the production database was seeded before
 | `why_text` | see below | "Why we do this"; plain text, blank line = new paragraph; hidden when empty; ≤ 2000 characters |
 | `start_date` / `end_date` | `"2026-12-01"` / `"2026-12-31"` | end ≥ start, ≤ 62 days |
 | `kickoff_time` | `"15:00"` | `HH:MM`, 24-hour, local time on `start_date`; the elapsed ticker counts from here |
-| `checkin_open_time` | `"08:00"` | `HH:MM`, 24-hour, local time on `start_date`; check-ins are accepted from here. May be before or after the kickoff |
+| `checkin_open_time` | `"15:00"` | `HH:MM`, 24-hour, local time on `start_date`; check-ins are accepted from here. May be before or after the kickoff |
 | `timezone` | `"America/Chicago"` | must be a valid IANA zone |
 | `grace_days` | `1` | integer 0–7 |
 | `registration_open` | `true` | |
@@ -243,6 +244,7 @@ Daily, 1 pt each:
 9. Don't hit snooze
 10. Tell someone you love them, and why
 11. Do 50 pushups or 50 air squats
+12. Get outside for 10 minutes
 
 Weekly, 3 pts each:
 1. Check in via FaceTime with a family member or old friend
@@ -260,7 +262,7 @@ Monthly, 5 pts each:
 them exactly as written.
 
 The organizer is still adjusting this list and the copy. Nothing in code or tests may
-hard-code the default counts (11 / 6 / 2), the maximum score (441) or a label's text:
+hard-code the default counts (12 / 6 / 2), the maximum score (472) or a label's text:
 keep the defaults in one data module and have everything else — tests included — read
 them from that module or from `/api/state`.
 
@@ -346,7 +348,7 @@ When `TEST_MODE` is not `"1"` the header is ignored.
   "settings": {
     "title": "December Finisher", "subtitle": "2026", "eyebrow": "The Transformation Team",
     "tagline": "…", "why_text": "…", "start_date": "2026-12-01", "end_date": "2026-12-31",
-    "kickoff_time": "15:00", "checkin_open_time": "08:00", "timezone": "America/Chicago",
+    "kickoff_time": "15:00", "checkin_open_time": "15:00", "timezone": "America/Chicago",
     "grace_days": 1,
     "registration_open": true,
     "join_code_required": false, "announcement": ""
@@ -360,17 +362,17 @@ When `TEST_MODE` is not `"1"` the header is ignored.
     "weeks": [ { "index": 0, "start": "2026-12-01", "end": "2026-12-07" } /* … */ ],
     "starts_at": "2026-12-01T21:00:00.000Z",   // the kickoff: UTC instant of kickoff_time on start_date
     "ends_at": "2027-01-01T06:00:00.000Z",     // UTC instant of local midnight after end_date
-    "checkins_open_at": "2026-12-01T14:00:00.000Z",  // UTC instant of checkin_open_time on start_date
+    "checkins_open_at": "2026-12-01T21:00:00.000Z",  // UTC instant of checkin_open_time on start_date
     "checkins_open": true,            // now ≥ checkins_open_at
     "editable_dates": ["2026-12-02", "2026-12-03"],  // ascending; [] before check-ins open / after window
     "timezone_label": "Central Time"  // generic long name of the zone; falls back to the IANA id
                                       // when the runtime only has an offset for it ("UTC", "Etc/…")
   },
   "activities": [ { "id": 1, "tier": "daily", "label": "…", "points": 1, "sort": 1 } ],  // active only, by tier then sort
-  "scoring": { "max_points": 441, "daily_count": 11, "weekly_count": 6, "monthly_count": 2,
-               "daily_points_per_day": 11,
+  "scoring": { "max_points": 472, "daily_count": 12, "weekly_count": 6, "monthly_count": 2,
+               "daily_points_per_day": 12,
                // the three parts of max_points, so the UI can show the working:
-               "max_daily": 341,     // sum of daily points × challenge days
+               "max_daily": 372,     // sum of daily points × challenge days
                "max_weekly": 90,     // sum of weekly points × challenge weeks
                "max_monthly": 10 },  // sum of monthly points
   "stats": { "participants": 12, "checkins_today": 7, "total_activities": 431 },
@@ -572,7 +574,7 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      tapped in the last two minutes stays on the day they were logging and is told so;
      otherwise the view moves to the new day.
      States: before check-ins open → one static line, "Check-ins open Tue, Dec 1 at
-     8:00 AM Central Time" (from `checkins_open_at`), and a preview of the activity list
+     3:00 PM Central Time" (from `checkins_open_at`), and a preview of the activity list
      (not tappable); from then on the check-in works normally, including the hours
      between the opening and the kickoff; after the end, while a day is still open, a
      notice says until when it can be logged ("until the end of today", or the date
@@ -619,22 +621,23 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        started — jump back in, every day you log counts."; after the end, a
        finished-strong message;
      - a primary button to the check-in ("Check in for today"), or before check-ins
-       open the static "Check-ins open Tue, Dec 1 at 8:00 AM Central Time" line;
+       open the static "Check-ins open Tue, Dec 1 at 3:00 PM Central Time" line;
      - account settings, collapsed by default: edit name / email / optional goal / PIN.
      On later visits a signed-in person still lands on Today by default.
   4. **Rules** (`#rules`) — exactly two sections, in this order:
      - **Why we do this** — `why_text`.
      - **How it works** — generated from live settings and scoring, never hard-coded:
-       when it runs ("Runs December 1 through December 31. Check-ins open December 1
-       at 8:00 AM Central Time; kickoff is at 3:00 PM."; when both happen at the same
-       instant, "Check-ins open at the kickoff, December 1 at 3:00 PM Central Time.");
+       when it runs (with the defaults, where both happen at the same instant, "Runs
+       December 1 through December 31. Check-ins open at the kickoff, December 1 at
+       3:00 PM Central Time."; when the organizer opens check-ins at a different time,
+       "… Check-ins open December 1 at 8:00 AM Central Time; kickoff is at 3:00 PM.");
        join anytime, even mid-month; adapt any activity to your ability; check in each
        day (`timezone_label`) and you can still fill in the previous `grace_days` day(s);
-       "11 daily activities — 1 point each, every day"; "6 weekly activities — 3 points
+       "12 daily activities — 1 point each, every day"; "6 weekly activities — 3 points
        each, once per week (Dec 1–7, 8–14, 15–21, 22–28, 29–31)"; "2 once-this-month
        activities — 5 points each, once in December"; the maximum possible score **with
        its working shown beneath it**, from `scoring` and `phase` and never hard-coded:
-       "Daily 11 × 1 pt × 31 days = 341 · Weekly 6 × 3 pts × 5 weeks = 90 · Monthly
+       "Daily 12 × 1 pt × 31 days = 372 · Weekly 6 × 3 pts × 5 weeks = 90 · Monthly
        2 × 5 pts = 10" (when a tier's activities have different point values, show that
        tier as "Daily 14 pts a day × 31 days = 434" instead, and the monthly tier as
        "Monthly 3 activities = 17"; omit an empty tier). The dots separate parts that
