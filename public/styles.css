@@ -116,7 +116,6 @@ main:focus { outline: 0; }
 .btn-ghost:hover { background: var(--ink-800); }
 .btn-ghost:active { background: var(--ink-700); }
 .btn-compact { min-height: 48px; padding: 0 14px; font-size: 16px; border-radius: 12px; }
-.btn-danger { border-color: var(--danger); background: var(--danger); color: var(--ink-800); }
 .linkbtn {
   min-height: 48px; padding: 0; border: 0; background: none;
   display: inline-flex; align-items: center; gap: 6px;
@@ -432,7 +431,6 @@ button.day:focus-visible { outline-offset: 5px; }
 .status.is-nudge .status-ic { background: var(--gold); color: var(--text); }
 .me-cta { margin-top: 15px; }
 .me-opens { margin-top: 15px; }
-.bonus-note { margin-top: 12px; font-size: 13.5px; line-height: 1.4; color: var(--text-2); }
 
 .disclose {
   margin-top: 14px; width: 100%; min-height: 48px; padding: 0 2px;
@@ -798,7 +796,6 @@ button.rank:focus-visible { outline-offset: -3px; }
 /* ============================================================ 6. RULES */
 .view-rules .why { margin-top: 14px; }
 .rules-sec { margin-top: 24px; }
-.rules-sec > p { margin-top: 10px; font-size: 15px; line-height: 1.48; text-wrap: pretty; }
 .rules-list { margin-top: 4px; }
 .rules-list li {
   position: relative; padding: 7px 0 7px 20px;
@@ -824,47 +821,6 @@ button.rank:focus-visible { outline-offset: -3px; }
 .rules-list .max-part { position: relative; padding-left: 18px; white-space: nowrap; }
 .rules-list .max-part::before { content: "·"; position: absolute; left: 6px; color: var(--text-3); }
 .rules-list .max-part b { color: var(--text); }
-
-.track {
-  margin-top: 22px; padding: 15px 16px 14px;
-  border: 1.5px solid var(--text); border-radius: 18px; background: var(--ink-800);
-}
-.track-title { font: 800 22.5px/1 var(--font-display); text-transform: uppercase; letter-spacing: 0.01em; text-wrap: balance; }
-.track > p { margin-top: 7px; font-size: 14.5px; line-height: 1.42; text-wrap: pretty; }
-.track-btns { margin-top: 11px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.track-btns .btn { min-height: 48px; padding: 0 10px; border-radius: 12px; font-size: 17px; }
-.track-btns .btn:hover { background: var(--ink-950); }
-.track > .track-name { margin-top: 12px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
-.track-name b { color: var(--text); font-weight: 600; }
-.track-name i { font-style: italic; }
-.drop {
-  margin-top: 12px; width: 100%; min-height: 58px; padding: 8px 14px;
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  border: 1.5px dashed var(--ink-500); border-radius: 12px; background: var(--ink-950);
-  font-size: 15px; font-weight: 600; color: var(--text); text-align: center;
-}
-.drop .ic { color: var(--ember); }
-.drop:hover, .drop.is-over { border-color: var(--ember); background: var(--ember-wash); }
-.drop.is-over { border-style: solid; }
-.drop-types { margin-top: 6px; font-size: 12.5px; line-height: 1.35; color: var(--text-3); text-align: center; }
-.upload-state { margin-top: 10px; }
-.upload-file { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13.5px; line-height: 1.3; }
-.upload-file b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.upload-file span { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.progress { margin-top: 7px; height: 6px; border-radius: 3px; background: var(--ink-600); overflow: hidden; }
-.progress i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--ember); transition: width 0.15s linear; }
-.upload-state .notice { margin-top: 8px; }
-.files { margin-top: 4px; }
-.files li { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding-bottom: 4px; }
-.file-ic { width: 22px; height: 22px; color: var(--text-2); }
-.file-text { flex: 1; min-width: 0; display: block; }
-.file-text b { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.file-text > span { display: block; font-size: 12.5px; line-height: 1.3; color: var(--text-3); }
-.files .iconbtn:hover { color: var(--danger); }
-.file-confirm { display: flex; align-items: center; gap: 6px; flex: none; }
-.file-confirm .btn { min-height: 44px; padding: 0 12px; font-size: 15px; border-radius: 10px; }
-.track-signin { margin-top: 12px; }
-.track-signin .btn { width: 100%; }
 
 /* ============================================================ motion preferences */
 @media (prefers-reduced-motion: reduce) {
@@ -892,7 +848,6 @@ button.rank:focus-visible { outline-offset: -3px; }
   .ring-label small { font-size: 19px; }
   .seg button, .today-bar .seg button { padding: 0 14px; }
   .btn-primary { font-size: 21px; }
-  .track-btns { grid-template-columns: 1fr; }
 }
 
 /* ============================================================ wider than a phone */

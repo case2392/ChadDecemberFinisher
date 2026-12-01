@@ -186,31 +186,15 @@ function peopleBlock(data) {
   return notLoggedBlock(data);
 }
 
-function attentionItems({ users, uploads }) {
-  const creditedIds = new Set(users.filter((user) => user.bonus_points > 0).map((user) => user.id));
-  const uncredited = new Set(uploads.filter((upload) => !creditedIds.has(upload.user_id)).map((upload) => upload.user_id));
+/** The one thing that needs the organizer: people who are locked out. */
+function attentionBlock({ users }) {
   const locked = users.filter((user) => user.locked);
-  const items = [];
-  if (uncredited.size > 0) {
-    items.push(h('li', null,
-      h('span', null, h('b', null, plural(uncredited.size, 'person', 'people')),
-        ` uploaded a tracker and ${uncredited.size === 1 ? 'has' : 'have'} no tracker points yet.`),
-      h('a', { class: 'textlink', href: '#trackers' }, 'Review uploaded trackers')));
-  }
-  if (locked.length > 0) {
-    items.push(h('li', null,
-      h('span', null, h('b', null, plural(locked.length, 'person', 'people')),
-        ` ${locked.length === 1 ? 'is' : 'are'} locked out after too many wrong PINs.`),
-      h('a', { class: 'textlink', href: '#participants', onClick: showLockedFirst }, 'Show who')));
-  }
-  return items;
-}
-
-function attentionBlock(data) {
-  const items = attentionItems(data);
   return block('Needs your attention', null,
-    items.length > 0
-      ? h('ul', { class: 'attention' }, items)
+    locked.length > 0
+      ? h('ul', { class: 'attention' }, h('li', null,
+        h('span', null, h('b', null, plural(locked.length, 'person', 'people')),
+          ` ${locked.length === 1 ? 'is' : 'are'} locked out after too many wrong PINs.`),
+        h('a', { class: 'textlink', href: '#participants', onClick: showLockedFirst }, 'Show who')))
       : h('p', { class: 'all-clear' }, icon('check'), 'Nothing right now.'));
 }
 
@@ -221,7 +205,7 @@ function exportsBlock() {
       downloadLink('CSV', `/api/admin/export?type=${type}`, {
         class: 'btn-ghost btn-small', id: `export-${type}`, 'aria-label': `Download the ${title} CSV`,
       })))),
-    h('p', { class: 'hint' }, 'CSV files open in Excel, Numbers and Google Sheets.'));
+    h('p', { class: 'hint' }, 'CSV files open in any spreadsheet app.'));
 }
 
 function shareBlock() {

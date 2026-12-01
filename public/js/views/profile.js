@@ -5,7 +5,7 @@ import { ApiError } from '../api.js';
 import { buildCalendar, heatLevel } from '../calendar.js';
 import { el, fill, icon, initialOf } from '../dom.js';
 import { dateOfInstant, plural, shortDate, weekdayDate } from '../format.js';
-import { bonusSentence, statTiles } from '../stats.js';
+import { statTiles } from '../stats.js';
 import { loadProfile, store } from '../store.js';
 
 function describeDay(date, days, state) {
@@ -71,7 +71,6 @@ export function createProfileSheet() {
         el('div', { class: 'ident-text' }, el('strong', {}, user.name), el('span', {}, joined))),
       user.goal && el('p', { class: 'sheet-goal' }, el('small', {}, 'Goal'), user.goal),
       statTiles(user, { showRank: state.phase.checkins_open }),
-      user.bonus_points > 0 && el('p', { class: 'bonus-note' }, `Score ${bonusSentence(user.bonus_points)}.`),
       buildCalendar({
         startDate: state.settings.start_date,
         endDate: state.settings.end_date,

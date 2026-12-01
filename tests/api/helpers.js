@@ -2,7 +2,8 @@
 // and its own client address, plus helpers that put the challenge into a known state.
 //
 // The tests talk to a real `wrangler dev` (see scripts/run-api-tests.mjs), never to the
-// real date: every request carries X-Test-Now.
+// real date: every request carries X-Test-Now. All of them use the server at BASE_URL,
+// except legacy-database.test.js, which has a second one to itself.
 
 import assert from 'node:assert/strict';
 import { after, before } from 'node:test';
@@ -65,9 +66,10 @@ export function uniquePerson(label = 'Tester') {
  * (so the per-address rate limits of one test never trip another) and its own clock.
  */
 export class Client {
-  constructor({ now = at('2026-12-10'), ip = randomIp() } = {}) {
+  constructor({ now = at('2026-12-10'), ip = randomIp(), baseUrl = BASE_URL } = {}) {
     this.now = now;
     this.ip = ip;
+    this.baseUrl = baseUrl;
     this.cookies = new Map();
   }
 
@@ -104,7 +106,7 @@ export class Client {
     for (const [name, value] of Object.entries(all)) if (value === null) delete all[name];
 
     const payload = json === undefined ? body : JSON.stringify(json);
-    const response = await fetch(`${BASE_URL}${path}`, {
+    const response = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers: all,
       body: payload,
@@ -122,15 +124,6 @@ export class Client {
   put(path, json = {}, options) { return this.request('PUT', path, { json, ...options }); }
   patch(path, json = {}, options) { return this.request('PATCH', path, { json, ...options }); }
   delete(path, options) { return this.request('DELETE', path, options); }
-
-  /** Uploads `bytes` as a file called `name`. */
-  upload(name, bytes, options = {}) {
-    return this.request('PUT', `/api/uploads?name=${encodeURIComponent(name)}`, {
-      body: bytes,
-      ...options,
-      headers: { 'Content-Type': 'application/octet-stream', ...options.headers },
-    });
-  }
 }
 
 /** Asserts a success response and returns its body. */
@@ -168,10 +161,10 @@ export async function adminClient(options) {
   return client;
 }
 
-/** Joins a new participant and returns `{ client, me, name, email, pin }`. */
-export async function joinParticipant({ label = 'Tester', pin = '2468', now, joinCode } = {}) {
+/** Joins a new participant and returns `{ client, me, name, email, pin, id }`. */
+export async function joinParticipant({ label = 'Tester', pin = '2468', now, joinCode, baseUrl } = {}) {
   const person = uniquePerson(label);
-  const client = new Client(now ? { now } : undefined);
+  const client = new Client({ ...(now ? { now } : {}), ...(baseUrl ? { baseUrl } : {}) });
   const body = { ...person, pin, ...(joinCode === undefined ? {} : { join_code: joinCode }) };
   const me = expectOk(await client.post('/api/join', body), 201);
   return { client, me, ...person, pin, id: me.user.id };
@@ -182,6 +175,17 @@ export function idsByTier(activities) {
   const byTier = { daily: [], weekly: [], monthly: [] };
   for (const activity of activities) byTier[activity.tier].push(activity.id);
   return byTier;
+}
+
+/** Every key that appears anywhere inside a JSON value, at any depth. */
+export function keysIn(value, found = new Set()) {
+  if (value !== null && typeof value === 'object') {
+    for (const [key, inner] of Object.entries(value)) {
+      if (!Array.isArray(value)) found.add(key);
+      keysIn(inner, found);
+    }
+  }
+  return found;
 }
 
 /** The public state as an anonymous visitor sees it at `now`. */
@@ -199,9 +203,9 @@ const isDefault = (activity) =>
   DEFAULT_ACTIVITIES.some((seeded) => seeded.tier === activity.tier && seeded.label === activity.label);
 
 /**
- * Puts the database back the way a fresh one starts: no participants, check-ins or
- * uploads, default settings, and exactly the default activities with their default
- * points and order. (The organizer password is the one thing it cannot restore.)
+ * Puts the database back the way a fresh one starts: no participants or check-ins,
+ * default settings, and exactly the default activities with their default points and
+ * order. (The organizer password is the one thing it cannot restore.)
  */
 export async function restoreDefaults(admin) {
   const overview = expectOk(await admin.post('/api/admin/reset', { scope: 'participants', confirm: 'RESET' }));

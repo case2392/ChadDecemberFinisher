@@ -13,10 +13,8 @@ const challenge = useTestChallenge();
 const NOW = at('2026-12-10');
 const DAY_MINUTES = 24 * 60;
 
-const ME_KEYS = ['checkins', 'ok', 'uploads', 'user'];
-const USER_KEYS = [
-  'best_streak', 'bonus_note', 'bonus_points', 'days', 'email', 'goal', 'id', 'joined_at', 'name', 'points', 'rank', 'streak',
-];
+const ME_KEYS = ['checkins', 'ok', 'user'];
+const USER_KEYS = ['best_streak', 'days', 'email', 'goal', 'id', 'joined_at', 'name', 'points', 'rank', 'streak'];
 
 async function setSettings(changes) {
   expectOk(await challenge.admin.put('/api/admin/settings', changes));
@@ -37,11 +35,10 @@ describe('joining', () => {
     assert.deepEqual(Object.keys(body).sort(), ME_KEYS);
     assert.deepEqual(Object.keys(body.user).sort(), USER_KEYS);
     assert.deepEqual(body.user, {
-      id: body.user.id, name: person.name, email: person.email, goal: '', joined_at: NOW, points: 0, bonus_points: 0,
-      bonus_note: '', days: 0, streak: 0, best_streak: 0, rank: body.user.rank,
+      id: body.user.id, name: person.name, email: person.email, goal: '', joined_at: NOW, points: 0, days: 0,
+      streak: 0, best_streak: 0, rank: body.user.rank,
     });
     assert.deepEqual(body.checkins, {});
-    assert.deepEqual(body.uploads, []);
 
     const cookie = response.headers.getSetCookie().find((value) => value.startsWith('df_session='));
     assert.match(cookie, /^df_session=[A-Za-z0-9_-]{43}; HttpOnly; Path=\/; SameSite=Lax; Max-Age=7776000$/);
@@ -369,7 +366,7 @@ describe('editing your own account', () => {
     const { client, email } = await joinParticipant({ label: 'Keeper' });
     for (const [body, field] of [
       [{ email: '' }, 'email'], [{ email: null }, 'email'], [{ email: 'nope' }, 'email'], [{ name: 'X' }, 'name'],
-      [{ goal: 'g'.repeat(141) }, 'goal'], [{ pin: '1234' }, 'pin'], [{ bonus_points: 50 }, 'bonus_points'],
+      [{ goal: 'g'.repeat(141) }, 'goal'], [{ pin: '1234' }, 'pin'], [{ points: 50 }, 'points'],
     ]) {
       assert.equal(expectError(await client.patch('/api/me', body), 400, 'bad_request').field, field, JSON.stringify(body));
     }

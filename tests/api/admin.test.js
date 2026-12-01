@@ -23,12 +23,10 @@ const overview = async (client = challenge.admin) => expectOk(await client.get('
 const save = (client, date, ids, options) => client.put(`/api/checkins/${date}`, { activities: ids }, options);
 const findUser = (body, id) => body.users.find((user) => user.id === id);
 
-const OVERVIEW_KEYS = [
-  'activities', 'admin_password_source', 'ok', 'phase', 'scoring', 'settings', 'stats', 'storage', 'uploads', 'users',
-];
+const OVERVIEW_KEYS = ['activities', 'admin_password_source', 'ok', 'phase', 'scoring', 'settings', 'stats', 'users'];
 const ADMIN_USER_KEYS = [
-  'best_streak', 'bonus_note', 'bonus_points', 'days', 'email', 'goal', 'id', 'joined_at', 'last_active_at',
-  'last_date', 'locked', 'name', 'points', 'rank', 'streak', 'upload_count',
+  'best_streak', 'days', 'email', 'goal', 'id', 'joined_at', 'last_active_at', 'last_date', 'locked', 'name', 'points',
+  'rank', 'streak',
 ];
 
 describe('organizer sign-in', () => {
@@ -38,9 +36,9 @@ describe('organizer sign-in', () => {
       ['GET', '/api/admin/overview'], ['PUT', '/api/admin/settings'], ['POST', '/api/admin/activities'],
       ['PUT', '/api/admin/activities/order'], ['PATCH', '/api/admin/activities/1'], ['DELETE', '/api/admin/activities/1'],
       ['PATCH', '/api/admin/users/1'], ['DELETE', '/api/admin/users/1'], ['GET', '/api/admin/users/1/checkins'],
-      ['PUT', '/api/admin/users/1/checkins/2026-12-10'], ['GET', '/api/admin/uploads/1'], ['DELETE', '/api/admin/uploads/1'],
-      ['GET', '/api/admin/export?type=leaderboard'], ['POST', '/api/admin/recompute'], ['POST', '/api/admin/reset'],
-      ['PUT', '/api/admin/password'], ['GET', '/api/admin/anything-else'],
+      ['PUT', '/api/admin/users/1/checkins/2026-12-10'], ['GET', '/api/admin/export?type=leaderboard'],
+      ['POST', '/api/admin/recompute'], ['POST', '/api/admin/reset'], ['PUT', '/api/admin/password'],
+      ['GET', '/api/admin/anything-else'], ['DELETE', '/api/admin/anything-else/1'],
     ];
     for (const [method, path] of routes) {
       for (const client of [new Client(), participant]) {
@@ -110,9 +108,9 @@ describe('the overview', () => {
     const user = findUser(body, person.id);
     assert.deepEqual(Object.keys(user).sort(), ADMIN_USER_KEYS);
     assert.deepEqual(user, {
-      id: person.id, name: person.name, email: person.email, goal: '', points: 6, bonus_points: 0, bonus_note: '',
-      days: 1, streak: 1, best_streak: 1, rank: user.rank, last_date: '2026-12-09', joined_at: at('2026-12-09'),
-      last_active_at: at('2026-12-09'), locked: false, upload_count: 0,
+      id: person.id, name: person.name, email: person.email, goal: '', points: 6, days: 1, streak: 1, best_streak: 1,
+      rank: user.rank, last_date: '2026-12-09', joined_at: at('2026-12-09'), last_active_at: at('2026-12-09'),
+      locked: false,
     });
     assert.deepEqual(body.users.map((entry) => entry.id), state.leaderboard.map((row) => row.id), 'leaderboard order');
     assert.deepEqual(body.users.map((entry) => entry.rank), state.leaderboard.map((row) => row.rank));
@@ -384,8 +382,7 @@ describe('participants', () => {
     const cases = [
       [{ name: 'X' }, 'name'], [{ email: '' }, 'email'], [{ email: 'nope' }, 'email'], [{ goal: 'g'.repeat(141) }, 'goal'],
       [{ new_pin: '12' }, 'new_pin'], [{ new_pin: 1234 }, 'new_pin'], [{ unlock: 'yes' }, 'unlock'],
-      [{ bonus_points: -1 }, 'bonus_points'], [{ bonus_points: 100001 }, 'bonus_points'], [{ bonus_points: 2.5 }, 'bonus_points'],
-      [{ bonus_note: 'n'.repeat(141) }, 'bonus_note'], [{ points: 50 }, 'points'], [{ pin: '1234' }, 'pin'],
+      [{ points: 50 }, 'points'], [{ pin: '1234' }, 'pin'],
     ];
     for (const [body, field] of cases) {
       assert.equal(expectError(await patch(person.id, body), 400, 'bad_request').field, field, JSON.stringify(body));
@@ -393,18 +390,7 @@ describe('participants', () => {
     expectError(await patch(person.id, {}), 400, 'bad_request');
     expectError(await patch(99999999, { goal: 'Nobody' }), 404, 'not_found');
     const user = findUser(await overview(), person.id);
-    assert.deepEqual([user.name, user.email, user.bonus_points], [person.name, person.email, 0]);
-  });
-
-  test('points from an uploaded tracker are added to the score, with a note', async () => {
-    const person = await joinParticipant({ label: 'Paper', now: NOW });
-    expectOk(await save(person.client, '2026-12-10', [act.dailyA.id]));
-    const body = expectOk(await patch(person.id, { bonus_points: 150, bonus_note: '  From the   PDF tracker ' }));
-    const user = findUser(body, person.id);
-    assert.deepEqual([user.points, user.bonus_points, user.bonus_note, user.days], [152, 150, 'From the PDF tracker', 1]);
-    assert.equal(findUser(expectOk(await patch(person.id, { bonus_points: 100000 })), person.id).points, 100002);
-    const cleared = findUser(expectOk(await patch(person.id, { bonus_points: 0, bonus_note: '' })), person.id);
-    assert.deepEqual([cleared.points, cleared.bonus_points, cleared.bonus_note], [2, 0, '']);
+    assert.deepEqual([user.name, user.email, user.goal, user.points], [person.name, person.email, '', 0]);
   });
 
   test('a new PIN signs the participant out everywhere and replaces the old one', async () => {
@@ -465,11 +451,10 @@ describe('correcting check-ins', () => {
     const person = await joinParticipant({ label: 'Readable', now: NOW });
     const me = expectOk(await save(person.client, '2026-12-10', [act.dailyA.id, act.monthly.id]));
     const body = expectOk(await (await adminClient({ now: NOW })).get(`/api/admin/users/${person.id}/checkins`));
-    assert.deepEqual(Object.keys(body).sort(), ['checkins', 'ok', 'uploads', 'user']);
+    assert.deepEqual(Object.keys(body).sort(), ['checkins', 'ok', 'user']);
     assert.deepEqual(Object.keys(body.user).sort(), ADMIN_USER_KEYS);
     assert.deepEqual([body.user.id, body.user.email, body.user.points], [person.id, person.email, 9]);
     assert.deepEqual(body.checkins, me.checkins);
-    assert.deepEqual(body.uploads, []);
     expectError(await challenge.admin.get('/api/admin/users/99999999/checkins'), 404, 'not_found');
   });
 
@@ -581,7 +566,7 @@ describe('exports', () => {
   }
 
   // Two participants whose details need care in a spreadsheet: a comma and quotes in
-  // one name, and a name and note that a spreadsheet would run as formulas.
+  // one name, and a name that a spreadsheet would run as a formula.
   async function joinTricky() {
     if (tricky.comma) return;
     const tag = uniquePerson('x').name.split(' ')[1];
@@ -594,32 +579,30 @@ describe('exports', () => {
     tricky.formula = await join(`=SUM(${tag})`);
     expectOk(await save(tricky.comma.client, '2026-12-09', [act.dailyA.id, act.weekly.id]));
     expectOk(await save(tricky.comma.client, '2026-12-10', [act.dailyB.id, act.dailyA.id], { now: NOW }));
-    expectOk(await tricky.comma.client.upload('tracker.pdf', new Uint8Array(40), { now: NOW }));
-    expectOk(await challenge.admin.patch(`/api/admin/users/${tricky.formula.id}`, { bonus_points: 30, bonus_note: '+30 from paper, "checked"' }));
   }
 
-  test('the leaderboard export has one row per participant with score, bonus and contact details', async () => {
+  test('the leaderboard export has one row per participant with score and contact details', async () => {
     await joinTricky();
     const { text, rows } = await exportCsv('leaderboard');
     assert.deepEqual(rows[0], [
-      'rank', 'name', 'email', 'score', 'checkin_points', 'bonus_points', 'bonus_note', 'days_logged', 'current_streak',
-      'best_streak', 'uploads', 'joined_at', 'last_active_at',
+      'rank', 'name', 'email', 'score', 'days_logged', 'current_streak', 'best_streak', 'joined_at', 'last_active_at',
     ]);
     const body = await overview(await adminClient({ now: EVENING }));
     assert.deepEqual(rows.slice(1).map((row) => row[1].replace(/^'/, '')), body.users.map((user) => user.name), 'leaderboard order');
 
     const comma = findUser(body, tricky.comma.id);
     assert.deepEqual(rows.find((row) => row[1] === tricky.comma.name), [
-      String(comma.rank), tricky.comma.name, tricky.comma.email, '9', '9', '0', '', '2', '2', '2', '1', at('2026-12-09'), NOW,
+      String(comma.rank), tricky.comma.name, tricky.comma.email, '9', '2', '2', '2', at('2026-12-09'), NOW,
     ]);
     assert.equal(text.includes(`"Lee, ""Jo"" ${tricky.comma.name.split(' ').at(-1)}"`), true, 'commas and quotes are quoted');
 
     // Cells a spreadsheet would treat as a formula are defused with a leading apostrophe.
     const formula = findUser(body, tricky.formula.id);
     assert.deepEqual(rows.find((row) => row[1] === `'${tricky.formula.name}`), [
-      String(formula.rank), `'${tricky.formula.name}`, tricky.formula.email, '30', '0', '30', '\'+30 from paper, "checked"', '0', '0',
-      '0', '0', at('2026-12-09'), at('2026-12-09'),
+      String(formula.rank), `'${tricky.formula.name}`, tricky.formula.email, '0', '0', '0', '0', at('2026-12-09'),
+      at('2026-12-09'),
     ]);
+    assert.equal(rows.every((row) => row.length === rows[0].length), true);
   });
 
   test('the check-ins export has one row per logged activity', async () => {
@@ -637,19 +620,19 @@ describe('exports', () => {
     assert.equal(rows.length - 1, stats.total_activities);
   });
 
-  test('the daily export is a matrix: a column per challenge date, then bonus and total', async () => {
+  test('the daily export is a matrix: a column per challenge date, then the total', async () => {
     await joinTricky();
     const { rows } = await exportCsv('daily');
     const dates = Array.from({ length: 31 }, (_, index) => `2026-12-${String(index + 1).padStart(2, '0')}`);
-    assert.deepEqual(rows[0], ['name', ...dates, 'bonus', 'total']);
+    assert.deepEqual(rows[0], ['name', ...dates, 'total']);
 
     const blankMonth = dates.map(() => '');
     const commaDays = [...blankMonth];
     commaDays[8] = '6';
     commaDays[9] = '3';
-    assert.deepEqual(rows.find((row) => row[0] === tricky.comma.name), [tricky.comma.name, ...commaDays, '0', '9']);
-    assert.deepEqual(rows.find((row) => row[0] === `'${tricky.formula.name}`), [`'${tricky.formula.name}`, ...blankMonth, '30', '30']);
-    assert.equal(rows.every((row) => row.length === dates.length + 3), true);
+    assert.deepEqual(rows.find((row) => row[0] === tricky.comma.name), [tricky.comma.name, ...commaDays, '9']);
+    assert.deepEqual(rows.find((row) => row[0] === `'${tricky.formula.name}`), [`'${tricky.formula.name}`, ...blankMonth, '0']);
+    assert.equal(rows.every((row) => row.length === dates.length + 2), true);
   });
 
   test('the file is named after the day it was made, in the challenge timezone', async () => {
@@ -668,7 +651,6 @@ describe('recompute and resets', () => {
     const person = await joinParticipant({ label: 'Stable', now: at('2026-12-09') });
     expectOk(await save(person.client, '2026-12-09', [act.dailyA.id, act.weekly.id]));
     expectOk(await save(person.client, '2026-12-10', [act.dailyA.id, act.monthly.id], { now: NOW }));
-    expectOk(await challenge.admin.patch(`/api/admin/users/${person.id}`, { bonus_points: 5 }));
     const admin = await adminClient({ now: NOW });
     const before = await overview(admin);
 
@@ -677,7 +659,7 @@ describe('recompute and resets', () => {
     assert.deepEqual(body.users, before.users);
     assert.deepEqual(body.activities, before.activities);
     const user = findUser(body, person.id);
-    assert.deepEqual([user.points, user.bonus_points, user.days, user.streak], [6 + 9 + 5, 5, 2, 2]);
+    assert.deepEqual([user.points, user.days, user.streak], [6 + 9, 2, 2]);
     assert.deepEqual(expectOk(await person.client.get('/api/me', { now: NOW })).checkins['2026-12-10'].points, 9);
   });
 
@@ -690,11 +672,9 @@ describe('recompute and resets', () => {
     assert.equal(expectError(await reset({ scope: 'checkins', confirm: 'RESET', really: true }), 400, 'bad_request').field, 'really');
   });
 
-  test('resetting check-ins clears scores and bonus points but keeps people and their files', async () => {
+  test('resetting check-ins clears every score but keeps the people', async () => {
     const person = await joinParticipant({ label: 'Restart', now: NOW });
     expectOk(await save(person.client, '2026-12-10', [act.dailyA.id, act.weekly.id]));
-    expectOk(await person.client.upload('tracker.pdf', new Uint8Array(64)));
-    expectOk(await challenge.admin.patch(`/api/admin/users/${person.id}`, { bonus_points: 40, bonus_note: 'Paper' }));
     const admin = await adminClient({ now: NOW });
     const before = await overview(admin);
 
@@ -703,40 +683,35 @@ describe('recompute and resets', () => {
     assert.equal(body.users.length, before.users.length);
     for (const user of body.users) {
       assert.deepEqual(
-        [user.points, user.bonus_points, user.bonus_note, user.days, user.streak, user.best_streak, user.last_date, user.rank],
-        [0, 0, '', 0, 0, 0, null, 1],
+        [user.points, user.days, user.streak, user.best_streak, user.last_date, user.rank],
+        [0, 0, 0, 0, null, 1],
         user.name,
       );
     }
-    assert.deepEqual(body.uploads, before.uploads);
-    assert.deepEqual(body.storage, before.storage);
-    assert.equal(findUser(body, person.id).upload_count, 1);
     assert.equal(body.activities.every((activity) => activity.times_logged === 0), true);
     assert.deepEqual(body.stats, { participants: before.users.length, checkins_today: 0, total_activities: 0 });
 
     const me = expectOk(await person.client.get('/api/me'));
-    assert.deepEqual([me.checkins, me.user.points, me.uploads.length], [{}, 0, 1]);
+    assert.deepEqual([me.checkins, me.user.points, me.user.email], [{}, 0, person.email]);
     assert.equal((await getState(NOW)).feed.every((item) => item.type === 'join'), true);
     // The monthly and weekly slots are free again.
     assert.deepEqual(expectOk(await save(person.client, '2026-12-10', [act.weekly.id, act.monthly.id])).saved.ignored, []);
   });
 
-  test('resetting participants removes everyone with their sessions, check-ins and files', async () => {
+  test('resetting participants removes everyone with their sessions and check-ins', async () => {
     const person = await joinParticipant({ label: 'Wiped', now: NOW });
     expectOk(await save(person.client, '2026-12-10', [act.dailyA.id]));
-    const [upload] = expectOk(await person.client.upload('tracker.pdf', new Uint8Array(64))).uploads;
     const before = await overview();
 
     const body = expectOk(await challenge.admin.post('/api/admin/reset', { scope: 'participants', confirm: 'RESET' }));
     assert.deepEqual(Object.keys(body).sort(), OVERVIEW_KEYS);
-    assert.deepEqual([body.users, body.uploads, body.storage.upload_bytes], [[], [], 0]);
+    assert.deepEqual(body.users, []);
     assert.deepEqual(body.stats, { participants: 0, checkins_today: 0, total_activities: 0 });
     assert.deepEqual(body.settings, before.settings);
     assert.deepEqual(body.activities.map((activity) => activity.id), before.activities.map((activity) => activity.id));
     assert.equal(body.activities.every((activity) => activity.times_logged === 0), true);
 
     expectError(await person.client.get('/api/me'), 401, 'unauthenticated');
-    expectError(await challenge.admin.get(`/api/admin/uploads/${upload.id}`), 404, 'not_found');
     const state = await getState(NOW);
     assert.deepEqual([state.leaderboard, state.feed], [[], []]);
     // The organizer is still signed in, and people can join again under the same name and email.

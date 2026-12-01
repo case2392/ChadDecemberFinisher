@@ -3,10 +3,9 @@ import { describe, test } from 'node:test';
 
 import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from '../../src/defaults.js';
 import { buildScoring } from '../../src/lib/scoring.js';
-import { MAX_TOTAL_UPLOAD_BYTES } from '../../src/lib/uploads.js';
 import {
-  adminProfile, adminUploads, buildChallenge, buildFeed, buildLeaderboard, buildStats, checkinsByDate, daysByDate,
-  isLocked, ownProfile, publicProfile, streakContext, uploadList,
+  activityList, adminProfile, buildChallenge, buildFeed, buildLeaderboard, buildStats, checkinsByDate, daysByDate,
+  isLocked, ownProfile, publicProfile, streakContext,
 } from '../../src/lib/views.js';
 import { adminSettings, parseSettings, publicSettings } from '../../src/settings.js';
 
@@ -17,9 +16,9 @@ const WEEKLY_ID = ACTIVITIES.find((activity) => activity.tier === 'weekly').id;
 
 function userRow(overrides) {
   return {
-    id: 1, name: 'Sam', email: 'sam@example.com', goal: 'Finish', points: 0, bonus_points: 0, bonus_note: '',
-    days: 0, total_acts: 0, last_date: null, run_len: 0, best_streak: 0, created_at: '2026-11-30T12:00:00.000Z',
-    last_active_at: null, locked_until: null, upload_count: 0, pin_hash: 'HASH', pin_salt: 'SALT', ...overrides,
+    id: 1, name: 'Sam', email: 'sam@example.com', goal: 'Finish', points: 0, days: 0, total_acts: 0, last_date: null,
+    run_len: 0, best_streak: 0, created_at: '2026-11-30T12:00:00.000Z', last_active_at: null, locked_until: null,
+    pin_hash: 'HASH', pin_salt: 'SALT', ...overrides,
   };
 }
 
@@ -102,21 +101,27 @@ describe('leaderboard and profiles', () => {
   test('leaderboard rows have exactly the public fields — no email, no PIN material', () => {
     const [row] = buildLeaderboard([userRow({ points: 30, days: 3, last_date: '2026-12-10', run_len: 3, best_streak: 3 })], challenge);
     assert.deepEqual(row, {
-      rank: 1, id: 1, name: 'Sam', goal: 'Finish', points: 30, bonus_points: 0, days: 3, streak: 3, best_streak: 3,
+      rank: 1, id: 1, name: 'Sam', goal: 'Finish', points: 30, days: 3, streak: 3, best_streak: 3,
       logged_today: true, joined_at: '2026-11-30T12:00:00.000Z',
     });
   });
 
-  test('points is the score: check-in points plus bonus points, which also decide the order', () => {
-    const rows = buildLeaderboard([
-      userRow({ id: 1, name: 'Online', points: 30, days: 3 }),
-      userRow({ id: 2, name: 'Paper', points: 5, days: 1, bonus_points: 40, bonus_note: 'Private note' }),
-    ], challenge);
-    assert.deepEqual(rows.map((row) => [row.rank, row.name, row.points, row.bonus_points]), [
-      [1, 'Paper', 45, 40],
-      [2, 'Online', 30, 0],
-    ]);
-    assert.equal(JSON.stringify(rows).includes('Private note'), false);
+  test('a column the shapes do not name never reaches a payload', () => {
+    // A row can carry more than the shapes use: a database made by an earlier version
+    // of the schema has columns this one no longer lists.
+    const user = { ...userRow({ points: 30, days: 3 }), no_longer_used: 40, rank: 1 };
+    const shapes = [
+      buildLeaderboard([user], challenge), publicProfile(user, challenge), ownProfile(user, challenge),
+      adminProfile(user, challenge, '2026-12-10T18:00:00.000Z'),
+    ];
+    assert.equal(JSON.stringify(shapes).includes('no_longer_used'), false);
+    assert.equal(buildLeaderboard([user], challenge)[0].points, 30);
+  });
+
+  test('the activity list has exactly the public fields, in the order given', () => {
+    const rows = ACTIVITIES.slice(0, 2).map((activity) => ({ ...activity, archived: 0, created_at: 'then', no_longer_used: 1 }));
+    assert.deepEqual(activityList(rows), ACTIVITIES.slice(0, 2).map(({ id, tier, label, points, sort }) => ({ id, tier, label, points, sort })));
+    assert.deepEqual(activityList([]), []);
   });
 
   test('streak and logged_today are read against today', () => {
@@ -134,24 +139,20 @@ describe('leaderboard and profiles', () => {
 
   test('public profile has no email; own profile does; admin profile adds admin fields', () => {
     const user = {
-      ...userRow({
-        points: 12, bonus_points: 8, bonus_note: 'Paper tracker', days: 2, last_date: '2026-12-10', run_len: 2,
-        best_streak: 2, upload_count: 1,
-      }),
+      ...userRow({ points: 20, days: 2, last_date: '2026-12-10', run_len: 2, best_streak: 2 }),
       rank: 3,
     };
     assert.deepEqual(publicProfile(user, challenge), {
-      id: 1, name: 'Sam', goal: 'Finish', points: 20, bonus_points: 8, days: 2, streak: 2, best_streak: 2, rank: 3,
+      id: 1, name: 'Sam', goal: 'Finish', points: 20, days: 2, streak: 2, best_streak: 2, rank: 3,
       joined_at: '2026-11-30T12:00:00.000Z',
     });
     assert.deepEqual(ownProfile(user, challenge), {
       id: 1, name: 'Sam', email: 'sam@example.com', goal: 'Finish', joined_at: '2026-11-30T12:00:00.000Z',
-      points: 20, bonus_points: 8, bonus_note: 'Paper tracker', days: 2, streak: 2, best_streak: 2, rank: 3,
+      points: 20, days: 2, streak: 2, best_streak: 2, rank: 3,
     });
     assert.deepEqual(adminProfile(user, challenge, '2026-12-10T18:00:00.000Z'), {
-      id: 1, name: 'Sam', email: 'sam@example.com', goal: 'Finish', points: 20, bonus_points: 8,
-      bonus_note: 'Paper tracker', days: 2, streak: 2, best_streak: 2, rank: 3, last_date: '2026-12-10',
-      joined_at: '2026-11-30T12:00:00.000Z', last_active_at: null, locked: false, upload_count: 1,
+      id: 1, name: 'Sam', email: 'sam@example.com', goal: 'Finish', points: 20, days: 2, streak: 2, best_streak: 2,
+      rank: 3, last_date: '2026-12-10', joined_at: '2026-11-30T12:00:00.000Z', last_active_at: null, locked: false,
     });
   });
 
@@ -254,28 +255,5 @@ describe('feed', () => {
   test('feed items carry no email or PIN material', () => {
     const text = JSON.stringify(buildFeed([checkinRow({})], users, ACTIVITIES, DEFAULT_SETTINGS));
     assert.equal(/example\.com|HASH|SALT/.test(text), false);
-  });
-});
-
-describe('uploads', () => {
-  const rows = [
-    { id: 9, user_id: 2, user_name: 'Alex', filename: 'Alex - tracker.pdf', size: 2048, created_at: '2026-12-10T17:00:00.000Z' },
-    { id: 7, user_id: 1, user_name: 'Sam', filename: 'Sam - tracker.xlsx', size: 1000, created_at: '2026-12-09T17:00:00.000Z' },
-  ];
-
-  test('a participant sees id, file name, size and date of each file', () => {
-    assert.deepEqual(uploadList(rows), [
-      { id: 9, filename: 'Alex - tracker.pdf', size: 2048, created_at: '2026-12-10T17:00:00.000Z' },
-      { id: 7, filename: 'Sam - tracker.xlsx', size: 1000, created_at: '2026-12-09T17:00:00.000Z' },
-    ]);
-    assert.deepEqual(uploadList([]), []);
-  });
-
-  test('the organizer also sees whose file it is, and the storage used against the limit', () => {
-    assert.deepEqual(adminUploads(rows), {
-      uploads: rows,
-      storage: { upload_bytes: 3048, upload_limit_bytes: MAX_TOTAL_UPLOAD_BYTES },
-    });
-    assert.deepEqual(adminUploads([]).storage, { upload_bytes: 0, upload_limit_bytes: MAX_TOTAL_UPLOAD_BYTES });
   });
 });

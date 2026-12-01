@@ -19,7 +19,7 @@ describe('requests that change something', () => {
       expectError(refused, 415, 'bad_request');
     }
     expectError(await client.request('POST', '/api/logout', { headers: { 'Content-Type': null } }), 415, 'bad_request');
-    expectError(await client.request('DELETE', '/api/uploads/1', { headers: { 'Content-Type': null } }), 415, 'bad_request');
+    expectError(await client.request('DELETE', '/api/admin/users/1', { headers: { 'Content-Type': null } }), 415, 'bad_request');
     expectError(await client.request('PATCH', '/api/me', { body: '{}', headers: { 'Content-Type': 'text/plain' } }), 415, 'bad_request');
     // A charset parameter and capitals are fine.
     const accepted = await client.request('POST', '/api/join', { body: person, headers: { 'Content-Type': 'Application/JSON; charset=UTF-8' } });
@@ -68,7 +68,7 @@ describe('requests that change something', () => {
 describe('addresses', () => {
   test('an unknown /api address is a JSON 404', async () => {
     const client = new Client();
-    for (const path of ['/api', '/api/', '/api/nope', '/api/state/extra', '/api/users', '/api/checkins', '/api/tracker.docx']) {
+    for (const path of ['/api', '/api/', '/api/nope', '/api/state/extra', '/api/users', '/api/checkins', '/api/state.json']) {
       expectError(await client.get(path), 404, 'not_found');
     }
     expectError(await client.post('/api/nope'), 404, 'not_found');

@@ -4,8 +4,6 @@
 
 const LOCALE = 'en-US';
 const DAY_MS = 86_400_000;
-const KB = 1024;
-const MB = KB * KB;
 
 function dateToUtc(date) {
   const [year, month, day] = date.split('-').map(Number);
@@ -116,12 +114,6 @@ export function formatNumber(value) {
 /** "1 day", "3 days", "1,204 activities". */
 export function plural(count, singular, pluralForm = `${singular}s`) {
   return `${formatNumber(count)} ${count === 1 ? singular : pluralForm}`;
-}
-
-export function formatBytes(bytes) {
-  if (bytes < KB) return plural(bytes, 'byte');
-  if (bytes < MB) return `${(bytes / KB).toFixed(bytes < 10 * KB ? 1 : 0)} KB`;
-  return `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
 }
 
 /** Characters as a person counts them, so an emoji is one. Matches the server's limits. */

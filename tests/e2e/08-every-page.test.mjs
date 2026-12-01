@@ -15,13 +15,12 @@ const TODAY = '2026-12-10';
 const NOW = at(TODAY, '20:00');
 const VIEWPORTS = [['a phone', PHONE], ['a desktop screen', DESKTOP]];
 const PARTICIPANT_VIEWS = ['today', 'board', 'me', 'rules'];
-const PANEL_SECTIONS = ['overview', 'participants', 'trackers', 'activities', 'settings', 'danger'];
+const PANEL_SECTIONS = ['overview', 'participants', 'activities', 'settings', 'danger'];
 
 let browser;
 let member;
 
-// A challenge with something on every screen: people, check-ins, an upload, bonus points
-// and an announcement.
+// A challenge with something on every screen: people, check-ins and an announcement.
 before(async () => {
   const admin = await resetChallenge();
   const { activities } = await fetchState(NOW);
@@ -33,8 +32,6 @@ before(async () => {
     await logByApi(others[0], date, ids.daily.slice(0, 9), at(date));
   }
   await logByApi(others[1], TODAY, ids.daily, at(TODAY));
-  expectOk(await member.client.upload('Vera Visitor - tracker.pdf', Buffer.from('%PDF-1.4 stand-in'), { now: NOW }));
-  expectOk(await admin.patch(`/api/admin/users/${others[2].id}`, { bonus_points: 40, bonus_note: 'Paper tracker' }));
   expectOk(await admin.put('/api/admin/settings', { announcement: 'Week two starts now. Keep going!' }));
   browser = await launchBrowser();
 });
@@ -50,6 +47,22 @@ async function assertPageSkeleton(page, label) {
   assert.deepEqual(unnamed, [], `${label}: every button and link has a name`);
 }
 
+// People take part on the site itself, by signing in and ticking activities. No screen
+// of the participant app may word, link to or ask for any other way.
+const ANOTHER_WAY = /upload|tracker|pdf|xlsx|excel|spreadsheet|paper|bonus/i;
+
+/** Nothing on the page, shown or only read out, offers another way to take part. */
+async function assertOnlineOnly(page, label) {
+  assert.doesNotMatch(await page.locator('body').innerText(), ANOTHER_WAY, `${label}: what is shown`);
+  const said = await page.evaluate(() => [
+    document.body.textContent,
+    ...[...document.querySelectorAll('[aria-label], [title], [placeholder], [alt]')]
+      .flatMap((node) => ['aria-label', 'title', 'placeholder', 'alt'].map((name) => node.getAttribute(name) ?? '')),
+  ].join('\n'));
+  assert.doesNotMatch(said, ANOTHER_WAY, `${label}: what is in the page, hidden parts and labels included`);
+  assert.equal(await page.locator('input[type="file"], a[download], a[href*="/api/"]').count(), 0, `${label}: no file to pick or to fetch`);
+}
+
 for (const [device, viewport] of VIEWPORTS) {
   describe(`the participant app on ${device}`, () => {
     test('a visitor can open every view cleanly', async () => {
@@ -57,6 +70,7 @@ for (const [device, viewport] of VIEWPORTS) {
       for (const view of PARTICIPANT_VIEWS) {
         await site.goto(`/#${view}`);
         await assertPageSkeleton(site.page, `#${view} signed out`);
+        await assertOnlineOnly(site.page, `#${view} signed out`);
       }
       // Today and Me show the join form to a visitor, and no request was needed to find that out.
       await site.goto('/#me');
@@ -71,18 +85,21 @@ for (const [device, viewport] of VIEWPORTS) {
       for (const view of PARTICIPANT_VIEWS) {
         await site.goto(`/#${view}`);
         await assertPageSkeleton(site.page, `#${view} signed in`);
+        await assertOnlineOnly(site.page, `#${view} signed in`);
       }
       const { page } = site;
       await site.goto('/#board');
       await page.locator(`.board [data-user-id="${member.id}"]`).click();
       await page.locator('dialog.sheet[open] .cal').waitFor();
       assert.equal(await hasNoSidewaysScroll(page), true);
+      await assertOnlineOnly(page, 'the profile sheet');
       await page.keyboard.press('Escape');
 
       await site.goto('/#me');
       await page.getByRole('button', { name: 'Account settings' }).click();
       await page.locator('#account-panel:not([hidden])').waitFor();
       assert.equal(await hasNoSidewaysScroll(page), true);
+      await assertOnlineOnly(page, 'the account settings');
       assert.equal(await page.locator('.banner .banner-text').innerText(), 'Week two starts now. Keep going!');
       site.watch.assertClean();
       await site.context.close();
@@ -94,6 +111,7 @@ for (const [device, viewport] of VIEWPORTS) {
       const response = await site.page.goto(`${BASE_URL}/no-such-page`);
       assert.equal(response.status(), 404);
       assert.equal(await site.page.locator('h1').count(), 1);
+      await assertOnlineOnly(site.page, 'the not-found page');
       await site.page.getByRole('link', { name: 'Go to the home page' }).click();
       await site.page.locator('.view-board').waitFor();
       site.watch.assertClean();
@@ -121,7 +139,7 @@ for (const [device, viewport] of VIEWPORTS) {
 
       await page.locator('#tabs .tab[data-view="participants"]').click();
       const row = page.locator(`#view-participants tr[data-user-id="${member.id}"]`);
-      for (const action of ['Edit check-ins for Vera Visitor', 'Edit details and tracker points for Vera Visitor', 'Reset the PIN for Vera Visitor', 'Remove Vera Visitor']) {
+      for (const action of ['Edit check-ins for Vera Visitor', 'Edit details for Vera Visitor', 'Reset the PIN for Vera Visitor', 'Remove Vera Visitor']) {
         await row.getByRole('button', { name: action }).click();
         const dialog = page.locator('dialog.dlg[open]');
         await dialog.waitFor();

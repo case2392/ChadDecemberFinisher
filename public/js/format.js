@@ -145,13 +145,6 @@ export function formatTally(value) {
   return new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 }
 
-/** "184 KB", "1.2 MB" */
-export function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`;
-}
-
 /** "just now", "12 min ago", "3 hr ago", then the date in the challenge's timezone. */
 export function timeAgo(iso, nowMs, timeZone) {
   const minutes = Math.floor((nowMs - Date.parse(iso)) / 60_000);

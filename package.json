@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=22"
   },
-  "description": "December Finisher \u2014 a month-long self-improvement challenge tracker with daily check-ins, a live leaderboard and printable trackers.",
+  "description": "December Finisher \u2014 a month-long self-improvement challenge with daily check-ins and a live leaderboard.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

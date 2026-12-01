@@ -15,9 +15,9 @@ const COPY = {
     + 'Nothing is deleted and nothing changes unless a total was wrong.',
   recomputeWhen: 'This already happens by itself whenever a check-in or an activity changes. '
     + 'Use it only if a number on the leaderboard looks off.',
-  resetCheckins: "Deletes every check-in and sets everyone's points, streaks and tracker points back to zero. "
-    + 'The participants stay, and so do their uploaded files. For wiping test entries before the real start.',
-  resetParticipants: 'Deletes every participant together with their check-ins and uploaded files, and signs everyone out. '
+  resetCheckins: "Deletes every check-in and sets everyone's points, days and streaks back to zero. "
+    + 'The participants stay. For wiping test entries before the real start.',
+  resetParticipants: 'Deletes every participant together with their check-ins, and signs everyone out. '
     + 'Activities and settings stay. For starting a brand-new challenge with an empty leaderboard.',
 };
 
@@ -36,15 +36,11 @@ function backupLinks() {
 }
 
 /** The numbers a reset dialog quotes, taken from the overview on screen. */
-function tally({ users, uploads, stats }) {
-  const credited = users.filter((user) => user.bonus_points > 0);
+function tally({ users, stats }) {
   return {
     people: users.length,
     peopleWithCheckins: users.filter((user) => user.days > 0).length,
     activities: stats.total_activities,
-    files: uploads.length,
-    creditedPeople: credited.length,
-    creditedPoints: credited.reduce((sum, user) => sum + user.bonus_points, 0),
   };
 }
 
@@ -54,8 +50,6 @@ function loggedActivities(count) {
 
 async function resetCheckins() {
   const count = tally(getOverview());
-  const credited = `the ${plural(count.creditedPoints, 'tracker point')} you credited by hand to `
-    + `${plural(count.creditedPeople, 'person', 'people')}, and their notes`;
   const done = await confirmAction({
     eyebrow: 'Reset check-ins',
     title: 'Delete every check-in?',
@@ -64,10 +58,9 @@ async function resetCheckins() {
       listOf([
         `every check-in: ${loggedActivities(count)} from ${plural(count.peopleWithCheckins, 'person', 'people')}`,
         "everyone's points, days and streaks, which all go back to zero",
-        count.creditedPoints > 0 && credited,
       ]),
       h('p', null, h('b', null, 'It keeps: '),
-        `all ${plural(count.people, 'participant')} and their sign-ins, ${plural(count.files, 'uploaded file')}, your activities and your settings.`),
+        `all ${plural(count.people, 'participant')} and their sign-ins, your activities and your settings.`),
       backupLinks(),
     ],
     confirmLabel: 'Delete all check-ins',
@@ -87,7 +80,6 @@ async function resetParticipants() {
       listOf([
         `all ${plural(count.people, 'participant')}, who would each have to join again`,
         `every check-in: ${loggedActivities(count)}`,
-        plural(count.files, 'uploaded tracker file'),
         "every participant's sign-in, on every device",
       ]),
       h('p', null, h('b', null, 'It keeps: '), 'your activities, your settings and your organizer password.'),
@@ -97,7 +89,7 @@ async function resetParticipants() {
     typeToConfirm: RESET_WORD,
     run: async () => setOverview(await api.post('/api/admin/reset', { scope: 'participants', confirm: RESET_WORD })),
   });
-  if (done) toast('All participants, check-ins and uploaded files were deleted.');
+  if (done) toast('All participants and their check-ins were deleted.');
 }
 
 async function recompute(trigger) {
@@ -144,6 +136,5 @@ export function mount(root) {
 export function render(data) {
   const count = tally(data);
   nodes.checkinsFacts.textContent = `Right now: ${loggedActivities(count)} from ${plural(count.peopleWithCheckins, 'person', 'people')}.`;
-  nodes.participantsFacts.textContent = `Right now: ${plural(count.people, 'participant')}, ${loggedActivities(count)} `
-    + `and ${plural(count.files, 'uploaded file')}.`;
+  nodes.participantsFacts.textContent = `Right now: ${plural(count.people, 'participant')} and ${loggedActivities(count)}.`;
 }

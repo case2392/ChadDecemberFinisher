@@ -42,11 +42,6 @@ export function button(label, { iconName, class: className = 'btn-ghost', ...pro
   return h('button', { type: 'button', class: `btn ${className}`, ...props }, iconName && icon(iconName), h('span', null, label));
 }
 
-/** A link that looks like a button, for plain downloads and navigation. */
-export function linkButton(label, href, { iconName, class: className = 'btn-ghost', ...props } = {}) {
-  return h('a', { class: `btn ${className}`, href, ...props }, iconName && icon(iconName), h('span', null, label));
-}
-
 /** Starts a download the way a pressed link would, from a link of its own that no redraw can remove. */
 function startDownload(href) {
   const link = h('a', { href, download: '', hidden: true });
@@ -56,15 +51,16 @@ function startDownload(href) {
 }
 
 /**
- * A link that downloads something only the organizer may have: an export or an uploaded
- * file. A plain link cannot tell that the session has run out, and the browser would
- * save the server's error message as if it were the file. So a press first asks the
- * server for the overview: that refreshes the numbers, and without a session it sends
- * the panel back to the gate instead of downloading anything.
+ * A link, looking like a button, that downloads an export only the organizer may have.
+ * A plain link cannot tell that the session has run out, and the browser would save the
+ * server's error message as if it were the file. So a press first asks the server for
+ * the overview: that refreshes the numbers, and without a session it sends the panel
+ * back to the gate instead of downloading anything. `props.class` is added to "btn".
  */
-export function downloadLink(label, href, props = {}) {
-  return linkButton(label, href, {
-    iconName: 'download',
+export function downloadLink(label, href, { class: className, ...props }) {
+  return h('a', {
+    class: `btn ${className}`,
+    href,
     download: '',
     ...props,
     onClick: async (event) => {
@@ -77,7 +73,7 @@ export function downloadLink(label, href, props = {}) {
       }
       startDownload(href);
     },
-  });
+  }, icon('download'), h('span', null, label));
 }
 
 /**

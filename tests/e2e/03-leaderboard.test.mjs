@@ -6,15 +6,14 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  adoptSession, at, expectOk, fetchState, hasNoSidewaysScroll, idsByTier, joinByApi, launchBrowser, logByApi,
-  openSite, resetChallenge,
+  adoptSession, at, fetchState, hasNoSidewaysScroll, idsByTier, joinByApi, launchBrowser, logByApi, openSite,
+  resetChallenge,
 } from './helpers.mjs';
 
 const TODAY = '2026-12-10';
 const EVENING = at(TODAY, '20:00');
 
 let browser;
-let admin;
 let ids;
 let activities;
 const people = {};
@@ -29,11 +28,19 @@ async function logDays(person, dates, activityIds) {
   for (const date of dates) await logByApi(person, date, activityIds, at(date));
 }
 
+/** Every date from `first` through `last`. */
+function datesThrough(first, last) {
+  const dates = [];
+  const day = new Date(`${first}T00:00:00Z`);
+  for (; day.toISOString().slice(0, 10) <= last; day.setUTCDate(day.getUTCDate() + 1)) dates.push(day.toISOString().slice(0, 10));
+  return dates;
+}
+
 // As it stands on the evening of December 10:
 //   Ben logged the 8th and 9th, five daily activities each    → most points, streak 2, not yet today
 //   Ava logged the 8th, 9th and 10th, three daily each        → second, streak 3, logged today
 before(async () => {
-  admin = await resetChallenge();
+  await resetChallenge();
   ({ activities } = await fetchState(EVENING));
   ids = idsByTier(activities);
   people.Ben = await joinByApi({ name: 'Ben Board', now: at('2026-12-05') });
@@ -126,28 +133,35 @@ describe('two participants', () => {
     const loggedDays = await sheet.locator('.cal .day[class*=" l"]').evaluateAll((cells) => cells.map((cell) => cell.dataset.date));
     assert.deepEqual(loggedDays, ['2026-12-08', '2026-12-09', TODAY]);
     assert.equal(await sheet.locator('.cal .day[data-date]').count(), 31);
-    assert.equal(await sheet.locator('.bonus-note').count(), 0);
+    // The score is the check-ins' own: the month follows the figures with no line about it in between.
+    assert.deepEqual(
+      await sheet.locator('.sheet-body > *').evaluateAll((parts) => parts.map((part) => part.className)),
+      ['sheet-top', 'ident', 'stats stats-4', 'cal'],
+    );
+    assert.doesNotMatch(await sheet.innerText(), /upload|tracker|pdf|excel|bonus/i);
 
     await sheet.getByRole('button', { name: 'Close' }).click();
     assert.equal(await page.locator('dialog.sheet[open]').count(), 0);
     site.watch.assertClean();
   });
 
-  test('points the organizer credits for an uploaded tracker count in the score and are named on the profile', async (t) => {
+  test('a check-in made on another device is on the board when the tab is looked at again, and in the profile', async (t) => {
     const { page } = site;
-    const bonus = 7;
-    t.after(async () => expectOk(await admin.patch(`/api/admin/users/${people.Ava.id}`, { bonus_points: 0, bonus_note: '' })));
-    expectOk(await admin.patch(`/api/admin/users/${people.Ava.id}`, { bonus_points: bonus, bonus_note: 'Paper tracker' }));
+    const today = { before: ids.daily.slice(0, 3), after: ids.daily.slice(0, 5) };
+    t.after(() => logByApi(people.Ava, TODAY, today.before, at(TODAY)));
+    await logByApi(people.Ava, TODAY, today.after, at(TODAY));
     // Coming back to the tab refreshes the board without a reload.
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    const avaPoints = pointsOf(ids.daily.slice(0, 3)) * 3 + bonus;
+    const avaPoints = pointsOf(today.before) * 2 + pointsOf(today.after);
+    assert.equal(avaPoints > pointsOf(ids.daily.slice(0, 5)) * 2, true, 'the scenario puts Ava ahead of Ben');
     await page.locator(`.board [data-user-id="${people.Ava.id}"] .rank-pts`, { hasText: String(avaPoints) }).waitFor();
     assert.deepEqual((await readRows(page)).map((row) => row.name), ['Ava Board', 'Ben Board']);
 
     await page.locator(`.board [data-user-id="${people.Ava.id}"]`).click();
-    const note = page.locator('dialog.sheet[open] .bonus-note');
-    await note.waitFor();
-    assert.equal(await note.innerText(), `Score includes ${bonus} pts from an uploaded tracker.`);
+    const sheet = page.locator('dialog.sheet[open]');
+    await sheet.locator('.cal').waitFor();
+    const figures = (await sheet.locator('.stats-4 dd').allInnerTexts()).map((text) => text.replace(/\s/g, ''));
+    assert.deepEqual(figures, [String(avaPoints), '#1', '3', '3']);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('dialog.sheet[open]').count(), 0);
     site.watch.assertClean();
@@ -276,9 +290,12 @@ describe('the profile sheet, going back and the keyboard', () => {
   let site;
   const row = (person) => site.page.locator(`.board [data-user-id="${person.id}"]`);
   const focusIsOn = (locator) => locator.evaluate((node) => node === document.activeElement);
-  /** Credits tracker points and has the open page fetch the board again, as coming back online does. */
-  async function changeScoreAndRefresh(person, bonus) {
-    expectOk(await admin.patch(`/api/admin/users/${person.id}`, { bonus_points: bonus, bonus_note: bonus ? 'Paper tracker' : '' }));
+  /**
+   * Has the person log that many daily activities for today, as they would on another
+   * device, and the open page fetch the board again, as coming back online does.
+   */
+  async function changeScoreAndRefresh(person, dailyCount) {
+    await logByApi(person, TODAY, ids.daily.slice(0, dailyCount), EVENING);
     const { leaderboard } = await fetchState(EVENING);
     const { points } = leaderboard.find((entry) => entry.id === person.id);
     await site.page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -363,7 +380,7 @@ describe('the profile sheet, going back and the keyboard', () => {
 
   test('a refresh in the background takes focus from nobody', async (t) => {
     const { page } = site;
-    t.after(async () => expectOk(await admin.patch(`/api/admin/users/${people.Ida.id}`, { bonus_points: 0, bonus_note: '' })));
+    t.after(() => logByApi(people.Ida, TODAY, [], EVENING));
     await site.goto('/#board');
 
     // A button of the hero.
@@ -426,13 +443,12 @@ describe('people who are level at the top', () => {
     await site.context.close();
   });
 
-  test('on a small phone their three-digit scores still fit inside the blocks at the sides', async (t) => {
-    const level = [people.Ben, people.Yan, people.Zoe];
-    const credit = async (bonus) => {
-      for (const person of level) expectOk(await admin.patch(`/api/admin/users/${person.id}`, { bonus_points: bonus, bonus_note: '' }));
-    };
-    t.after(() => credit(0));
-    await credit(135);
+  test('on a small phone their three-digit scores still fit inside the blocks at the sides', async () => {
+    // All three log everything there is on every day so far. Nothing in this file comes
+    // after this scenario, so their scores are left as they are.
+    const { settings } = await fetchState(EVENING);
+    const everything = [...ids.daily, ...ids.weekly, ...ids.monthly];
+    for (const person of [people.Ben, people.Yan, people.Zoe]) await logDays(person, datesThrough(settings.start_date, TODAY), everything);
 
     const site = await openSite(browser, { now: EVENING, viewport: { width: 320, height: 640 } });
     await site.goto('/');

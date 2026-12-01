@@ -2,15 +2,19 @@
 // brand-new database and the test clock switched on, waiting until it answers, and
 // stopping it again together with everything it started.
 
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const WRANGLER = path.join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+const WRANGLER_ENV = { ...process.env, WRANGLER_SEND_METRICS: 'false' };
+// The D1 binding in wrangler.jsonc.
+const DATABASE = 'DB';
 const READY_TIMEOUT_MS = 120_000;
 
 /** Finds `count` different free ports by holding them all open at once before letting go. */
@@ -67,17 +71,36 @@ async function waitUntilReady(child, baseUrl, output) {
   throw new Error(`wrangler dev was not ready after ${READY_TIMEOUT_MS / 1000} seconds.`);
 }
 
+/** Runs `sql` against the local database kept under `stateDirectory`, which no server is using yet. */
+async function runSql(stateDirectory, sql) {
+  const command = [WRANGLER, 'd1', 'execute', DATABASE, '--local', '--persist-to', stateDirectory, '--command', sql];
+  try {
+    await promisify(execFile)(process.execPath, command, { cwd: ROOT, env: WRANGLER_ENV });
+  } catch (error) {
+    throw new Error(`Could not prepare the test database.\n--- wrangler d1 execute output ---\n${error.stdout}${error.stderr}`);
+  }
+}
+
 /**
  * Starts `wrangler dev` with TEST_MODE on, the given organizer password (an empty one
  * leaves organizer sign-in unconfigured) and its own empty database in a temp directory.
  * Resolves to `{ baseUrl, stop() }` once the server answers. `stop()` ends the server
  * and removes the directory, and may be called more than once.
  *
+ * `databaseSql`, when given, is run against the database before the server starts, so
+ * the Worker's first request meets a database it did not create itself.
+ *
  * `track` is handed that same object the moment the process exists, before it is ready,
  * so that whoever tears things down can stop a server that is still starting.
  */
-export async function startDevServer({ adminPassword, track = () => {} }) {
+export async function startDevServer({ adminPassword, databaseSql = null, track = () => {} }) {
   const stateDirectory = await mkdtemp(path.join(os.tmpdir(), 'december-finisher-tests-'));
+  if (databaseSql !== null) {
+    await runSql(stateDirectory, databaseSql).catch(async (error) => {
+      await rm(stateDirectory, { recursive: true, force: true });
+      throw error;
+    });
+  }
   const [port, inspectorPort] = await freePorts(2);
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn(
@@ -93,7 +116,7 @@ export async function startDevServer({ adminPassword, track = () => {} }) {
     ],
     {
       cwd: ROOT,
-      env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+      env: WRANGLER_ENV,
       stdio: ['ignore', 'pipe', 'pipe'],
       // Its own process group, so the workerd child it starts can be stopped with it.
       detached: true,

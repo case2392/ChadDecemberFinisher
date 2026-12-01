@@ -71,33 +71,3 @@ export async function api(method, path, { json, keepalive = false } = {}) {
   if (!response.ok || !body?.ok) throw errorFromBody(response.status, body);
   return body;
 }
-
-/**
- * Sends a file as the raw request body and reports progress as a fraction from 0 to 1.
- * XMLHttpRequest is used because fetch cannot report how much of an upload has gone out.
- */
-export function uploadFile(path, file, onProgress) {
-  return new Promise((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open('PUT', path);
-    request.setRequestHeader('Content-Type', 'application/octet-stream');
-    request.upload.addEventListener('progress', (event) => {
-      if (event.lengthComputable) onProgress(event.loaded / event.total);
-    });
-    request.addEventListener('load', () => {
-      let body = null;
-      try {
-        body = JSON.parse(request.responseText);
-      } catch {
-        body = null;
-      }
-      if (request.status >= 200 && request.status < 300 && body?.ok) resolve(body);
-      else reject(errorFromBody(request.status, body));
-    });
-    const failed = () => reject(new ApiError(0, 'network', NETWORK_MESSAGE));
-    request.addEventListener('error', failed);
-    request.addEventListener('abort', failed);
-    request.addEventListener('timeout', failed);
-    request.send(file);
-  });
-}

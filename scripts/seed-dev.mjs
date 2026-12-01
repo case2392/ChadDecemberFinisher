@@ -2,7 +2,7 @@
 // Fills a LOCAL dev database with believable demo data, through the same HTTP API the
 // app uses, so there is a leaderboard to look at while building the UI.
 //
-//   node scripts/seed-dev.mjs <baseUrl> [--users N] [--through YYYY-MM-DD] [--admin-password PASSWORD]
+//   node scripts/seed-dev.mjs <baseUrl> [--users N] [--through YYYY-MM-DD]
 //   e.g. node scripts/seed-dev.mjs http://127.0.0.1:8787 --users 24 --through 2026-12-10
 //
 // The dev server must run with TEST_MODE=1 (the default in .dev.vars.example): the
@@ -40,7 +40,6 @@ const PROFILES = [
   { key: 'tied-b', twin: 'tie', daily: 0.8, extras: 0.6, skip: 0 },
   { key: 'late-joiner', daily: 0.9, extras: 0.7, skip: 0, joinsOnDay: 6 },
   { key: 'misses-days', daily: 0.7, extras: 0.4, skip: 0.45 },
-  { key: 'paper-tracker', daily: 0, extras: 0, skip: 1, bonus: true },
   { key: 'dropped-off', daily: 0.8, extras: 0.3, skip: 0, stopsAfterDay: 3 },
   { key: 'just-joined', daily: 0, extras: 0, skip: 1 },
   { key: 'steady', daily: 0.75, extras: 0.5, skip: 0.1 },
@@ -56,16 +55,15 @@ function fail(message) {
 
 function parseArguments(argv) {
   const [baseUrl, ...rest] = argv;
-  const options = { users: DEFAULT_USERS, through: null, adminPassword: process.env.ADMIN_PASSWORD ?? 'dev-admin-pass' };
+  const options = { users: DEFAULT_USERS, through: null };
   for (let index = 0; index < rest.length; index += 2) {
     const value = rest[index + 1];
     if (value === undefined) fail(`${rest[index]} needs a value.`);
     if (rest[index] === '--users') options.users = Number(value);
     else if (rest[index] === '--through') options.through = value;
-    else if (rest[index] === '--admin-password') options.adminPassword = value;
     else fail(`Unknown option ${rest[index]}.`);
   }
-  if (!baseUrl) fail('Usage: node scripts/seed-dev.mjs <baseUrl> [--users N] [--through YYYY-MM-DD] [--admin-password PASSWORD]');
+  if (!baseUrl) fail('Usage: node scripts/seed-dev.mjs <baseUrl> [--users N] [--through YYYY-MM-DD]');
   if (!Number.isInteger(options.users) || options.users < 1 || options.users > MAX_USERS) {
     fail(`--users must be a whole number from 1 to ${MAX_USERS}.`);
   }
@@ -101,17 +99,18 @@ function randomSource(seed) {
 function createSession(origin, number) {
   const cookies = new Map();
   const ip = `10.20.${Math.floor(number / 250)}.${(number % 250) + 1}`;
-  return async function request(method, path, { now, json, body, type = 'application/json' } = {}) {
+  return async function request(method, path, { now, json } = {}) {
     const headers = { 'X-Test-Now': new Date(now).toISOString(), 'CF-Connecting-IP': ip };
-    if (method !== 'GET') headers['Content-Type'] = type;
+    if (method !== 'GET') headers['Content-Type'] = 'application/json';
     if (cookies.size > 0) headers.Cookie = [...cookies].map(([name, value]) => `${name}=${value}`).join('; ');
-    const response = await fetch(`${origin}${path}`, { method, headers, body: json === undefined ? body : JSON.stringify(json) });
+    const response = await fetch(`${origin}${path}`, { method, headers, body: json === undefined ? undefined : JSON.stringify(json) });
     for (const cookie of response.headers.getSetCookie()) {
       const [pair] = cookie.split(';');
       cookies.set(pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1));
     }
+    // Anything that is not the API's own JSON (an error page, say) is reported by its status alone.
     const isJson = (response.headers.get('Content-Type') ?? '').startsWith('application/json');
-    return { status: response.status, body: isJson ? await response.json() : new Uint8Array(await response.arrayBuffer()) };
+    return { status: response.status, body: isJson ? await response.json() : null };
   };
 }
 
@@ -126,7 +125,7 @@ function buildPeople(count) {
     const last = LAST_NAMES[(index * 7 + Math.floor(index / FIRST_NAMES.length)) % LAST_NAMES.length];
     const profile = PROFILES[index] ?? RECURRING_PROFILES[index % RECURRING_PROFILES.length];
     const email = `${first}.${last}`.toLowerCase().replace(/[^a-z.]/g, '');
-    return { number: index, name: `${first} ${last[0]}.`, fullName: `${first} ${last}`, email: `${email}@example.com`, profile };
+    return { number: index, name: `${first} ${last[0]}.`, email: `${email}@example.com`, profile };
   });
 }
 
@@ -161,31 +160,10 @@ function planCheckins(profile, dates, weeks, activities, random) {
 
 async function joinOrSignIn(request, person, now) {
   const joined = await request('POST', '/api/join', { now, json: { name: person.name, email: person.email, pin: PIN } });
-  if (joined.status === 201) return joined.body.user;
+  if (joined.status === 201) return;
   // Already there from an earlier run: carry on as that person.
   const signedIn = await request('POST', '/api/login', { now, json: { email: person.email, pin: PIN } });
   if (signedIn.status !== 200) throw new Error(describeFailure(`Joining as ${person.email}`, joined));
-  return signedIn.body.user;
-}
-
-/** Uploads the site's own blank PDF tracker as if this person had filled it in on paper. */
-async function uploadTracker(request, person, settings, now) {
-  const tracker = await request('GET', '/api/tracker.pdf', { now });
-  if (tracker.status !== 200) throw new Error(describeFailure('Downloading the tracker', tracker));
-  const fileName = `${person.fullName} - ${settings.title} ${settings.subtitle}.pdf`;
-  const uploaded = await request('PUT', `/api/uploads?name=${encodeURIComponent(fileName)}`, {
-    now, body: tracker.body, type: 'application/octet-stream',
-  });
-  if (uploaded.status !== 200) throw new Error(describeFailure('Uploading the tracker', uploaded));
-}
-
-async function creditBonus(origin, adminPassword, userId, points, now) {
-  const admin = createSession(origin, 9999);
-  const signedIn = await admin('POST', '/api/admin/login', { now, json: { password: adminPassword } });
-  if (signedIn.status !== 200) return false;
-  const note = 'Paper tracker, counted by hand';
-  const credited = await admin('PATCH', `/api/admin/users/${userId}`, { now, json: { bonus_points: points, bonus_note: note } });
-  return credited.status === 200;
 }
 
 async function main() {
@@ -221,7 +199,7 @@ async function main() {
     const request = createSession(origin, person.number);
     const joinDay = person.profile.joinsOnDay ?? -Math.floor(random() * 6);
     const joinedAt = Math.min(instantInZone(addDays(settings.start_date, joinDay - 1), '12:00', settings.timezone) + person.number * MINUTE_MS, asOf);
-    const user = await joinOrSignIn(request, person, joinedAt);
+    await joinOrSignIn(request, person, joinedAt);
 
     const plan = person.profile.twin === 'tie' ? tiePlan : planCheckins(person.profile, dates, weeks, activities, random);
     for (const [date, ids] of plan) {
@@ -229,13 +207,6 @@ async function main() {
       const now = evening(date) + person.number * MINUTE_MS;
       const saved = await request('PUT', `/api/checkins/${date}`, { now, json: { activities: ids } });
       if (saved.status !== 200) throw new Error(describeFailure(`Logging ${date} for ${person.email}`, saved));
-    }
-
-    if (person.profile.bonus) {
-      await uploadTracker(request, person, settings, asOf - 30 * MINUTE_MS);
-      const points = Math.round(probe.body.scoring.daily_points_per_day * dates.length * 0.8);
-      const credited = await creditBonus(origin, options.adminPassword, user.id, points, asOf - 20 * MINUTE_MS);
-      if (!credited) console.warn(`Could not sign in as the organizer, so ${person.email} has an upload but no bonus points.`);
     }
   }
 

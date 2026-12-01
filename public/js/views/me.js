@@ -12,7 +12,7 @@ import {
   addDays, challengeDayLabel, dateOfInstant, formatNumber, listDates, monthName, openingParts, plural, shortDate, weekdayDate,
 } from '../format.js';
 import { buildStartLine, fitStartLine } from '../startline.js';
-import { bonusSentence, statTiles } from '../stats.js';
+import { statTiles } from '../stats.js';
 import { store, updateAccount } from '../store.js';
 import { toast } from '../toast.js';
 
@@ -95,9 +95,7 @@ export function createMeView({ navigate, signOut }) {
   }
 
   function renderStats({ user }, { phase }) {
-    fill(statsSlot,
-      statTiles(user, { showRank: phase.checkins_open }),
-      user.bonus_points > 0 && el('p', { class: 'bonus-note' }, `Your score ${bonusSentence(user.bonus_points)}.`));
+    fill(statsSlot, statTiles(user, { showRank: phase.checkins_open }));
   }
 
   // ---------------------------------------------------------------- calendar

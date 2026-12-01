@@ -2,7 +2,9 @@
 
 import { hasSessionCookie } from '../auth.js';
 import { notFound, ok } from '../http.js';
-import { buildChallenge, buildFeed, buildLeaderboard, buildStats, daysByDate, publicProfile, streakContext } from '../lib/views.js';
+import {
+  activityList, buildChallenge, buildFeed, buildLeaderboard, buildStats, daysByDate, publicProfile, streakContext,
+} from '../lib/views.js';
 import { parseSettings, publicSettings, settingsQuery } from '../settings.js';
 import { activeActivitiesQuery, publicUserQuery, publicUsersQuery, recentCheckinsQuery, userCheckinsQuery } from '../store.js';
 
@@ -26,7 +28,7 @@ export async function getState(ctx) {
     server_time: ctx.nowIso,
     settings: publicSettings(settings),
     phase: challenge.phase,
-    activities,
+    activities: activityList(activities),
     scoring: challenge.scoring,
     stats: buildStats(users, challenge.phase.today),
     leaderboard: buildLeaderboard(users, challenge),

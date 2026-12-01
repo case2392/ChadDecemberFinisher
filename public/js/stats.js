@@ -2,7 +2,7 @@
 // participant's profile: POINTS, RANK, DAYS, STREAK.
 
 import { el, icon } from './dom.js';
-import { formatNumber, formatTally, plural } from './format.js';
+import { formatNumber, formatTally } from './format.js';
 
 /** `roomFor` is how many characters fit the tile at full size; longer figures are set smaller. */
 function tile(label, figure, { roomFor, key = false, before = null, after = null, detail = null }) {
@@ -27,9 +27,4 @@ export function statTiles(user, { showRank = true } = {}) {
       : tile('Rank', '–', { roomFor: 2 }),
     tile('Days', formatNumber(user.days), { roomFor: 3 }),
     tile('Streak', formatNumber(user.streak), { roomFor: 2, after: flame, detail: best }));
-}
-
-/** "includes 88 pts from an uploaded tracker" — said wherever a score contains organizer-credited points. */
-export function bonusSentence(bonusPoints) {
-  return `includes ${plural(bonusPoints, 'pt')} from an uploaded tracker`;
 }

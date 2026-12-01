@@ -43,7 +43,3 @@ export async function loadOverview() {
 export function findUser(id) {
   return overview.users.find((user) => user.id === id) ?? null;
 }
-
-export function uploadsOf(userId) {
-  return overview.uploads.filter((upload) => upload.user_id === userId);
-}

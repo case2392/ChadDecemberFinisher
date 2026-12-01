@@ -230,15 +230,6 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
       assert.deepEqual(aggregates(idle), { points: 0, days: 0, total_acts: 0, last_date: null, run_len: 0, best_streak: 0 });
     });
 
-    test('bonus points entered by the organizer are left alone', () => {
-      logDays(1, ['2026-12-01']);
-      db.prepare("UPDATE users SET bonus_points = 40, bonus_note = 'Paper tracker' WHERE id = 1").run();
-      refreshOne(1);
-      refreshAll();
-      const { points, bonus_points: bonusPoints, bonus_note: bonusNote } = user(1);
-      assert.deepEqual({ points, bonusPoints, bonusNote }, { points: 3, bonusPoints: 40, bonusNote: 'Paper tracker' });
-    });
-
     test('only check-ins dated inside the challenge count', () => {
       logDays(1, ['2026-12-01', '2026-12-02']);
       db.prepare("INSERT INTO checkins VALUES (1, '2026-11-30', '[1,2,3]', 3, 3, 0, ?)").run(NOW);
@@ -366,15 +357,15 @@ describe('scoring SQL', { skip: DatabaseSync ? false : 'node:sqlite is not avail
     const capture = { prepare: (sql) => ({ bind: (...values) => ({ sql, values }) }) };
     const rankFrom = (query) => db.prepare(query.sql).get(...query.values).rank;
 
-    test('the rank a profile shows matches the leaderboard, with ties and bonus points', () => {
+    test('the rank a profile shows matches the leaderboard, with ties', () => {
       const standings = [
-        // name, check-in points, days, bonus points
-        ['Ann', 100, 10, 0], ['Ben', 90, 9, 10], ['Cal', 100, 10, 0], ['Dee', 40, 9, 60], ['Eve', 0, 0, 150], ['Fay', 0, 0, 0],
+        // name, points, days
+        ['Ann', 100, 10], ['Ben', 100, 9], ['Cal', 100, 10], ['Dee', 100, 9], ['Eve', 150, 3], ['Fay', 0, 0],
       ];
-      const setStanding = db.prepare('UPDATE users SET points = ?, days = ?, bonus_points = ? WHERE id = ?');
-      for (const [name, points, days, bonusPoints] of standings) setStanding.run(points, days, bonusPoints, addUser(name));
+      const setStanding = db.prepare('UPDATE users SET points = ?, days = ? WHERE id = ?');
+      for (const [name, points, days] of standings) setStanding.run(points, days, addUser(name));
 
-      const everyone = db.prepare('SELECT id, name, points, days, bonus_points FROM users').all();
+      const everyone = db.prepare('SELECT id, name, points, days FROM users').all();
       const expected = rankUsers(everyone);
       assert.deepEqual(
         expected.map((entry) => [entry.name, entry.rank]),

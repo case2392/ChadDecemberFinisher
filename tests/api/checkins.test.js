@@ -31,7 +31,7 @@ describe('saving a check-in', () => {
 
     const activities = [act.dailyA.id, act.dailyB.id, act.weeklyA.id, act.monthly.id];
     const points = 2 + 1 + 4 + 7;
-    assert.deepEqual(Object.keys(body).sort(), ['checkins', 'ok', 'saved', 'uploads', 'user']);
+    assert.deepEqual(Object.keys(body).sort(), ['checkins', 'ok', 'saved', 'user']);
     assert.deepEqual(body.saved, { date: '2026-12-10', activities, points, ignored: [] });
     assert.deepEqual(body.checkins, { '2026-12-10': { activities, points, daily: 2, extras: 2, updated_at: now } });
     assert.deepEqual(

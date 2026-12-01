@@ -18,12 +18,17 @@ panel. If you must deviate, say so explicitly in your final report.
 2. join / sign in, which becomes "Me" once signed in;
 3. the daily check-in;
 4. the live leaderboard;
-5. a Rules view: how it works, how to take part, and a "Track on your own" box with a
-   downloadable PDF tracker, a downloadable Excel tracker and a way to upload a finished one.
+5. a Rules view with exactly two sections: why we do this, and how it works (with the
+   maximum score and its working).
+
+**Taking part happens on the website and nowhere else:** people sign in and tick their
+activities, and a score is made of those check-ins only.
 
 Explicitly out of scope — do not build, mention or leave placeholders for any of these:
 prizes or a prize pool, charities / "who we're playing for", sponsors or sponsorship,
-Instagram or any social-media handle, channel or follow requirement.
+Instagram or any social-media handle, channel or follow requirement, and any other way
+of taking part or scoring than checking in on the website (nothing to print, download,
+fill in or send in, and no points entered by hand).
 
 ## 1. Stack and layout
 
@@ -52,7 +57,7 @@ Instagram or any social-media handle, channel or follow requirement.
 ```
 src/                 Worker (backend owns)
   index.js           fetch entry + router
-  ...                focused modules (schema, auth, dates, scoring, admin, csv, pdf, xlsx, uploads)
+  ...                focused modules (schema, auth, dates, scoring, admin, csv)
 public/
   tokens.css         shared design tokens + @font-face (READ-ONLY, already written)
   fonts/             Barlow Condensed woff2 (already there)
@@ -67,9 +72,11 @@ tests/unit/*.test.js node:test, pure logic and checks on the site's own files
 tests/api/*.test.js  node:test against a running `wrangler dev`
 tests/e2e/*.test.mjs node:test driving Chromium through the Playwright library
 scripts/run-api-tests.mjs   starts wrangler dev on a free port with a fresh
-                            --persist-to temp dir, runs tests/api, tears down
-scripts/run-e2e.mjs         the same for tests/e2e, plus a second server without an
-                            organizer password; expects a globally installed Playwright
+                            --persist-to temp dir, and a second one on a database
+                            shaped like the live one (section 3); runs tests/api, tears down
+scripts/run-e2e.mjs         starts wrangler dev the same way for tests/e2e, and a second
+                            one without an organizer password; expects a globally
+                            installed Playwright
 scripts/lib/dev-server.mjs  what the two runners share
 scripts/seed-dev.mjs        fills a local dev database with demo participants
 scripts/build-static.mjs    packs public/ into the Worker bundle (run by wrangler)
@@ -106,9 +113,7 @@ https://cloudflareinsights.com`. Nothing else foreign is allowed, and nothing in
   - `monthly` — counts at most **once per challenge** per participant.
 - A **check-in** is the set of activity ids a participant logged for one date.
   Points for a check-in = sum of its activities' points.
-- A participant's **score** = sum of their check-ins' points **+ `bonus_points`**
-  (an organizer-entered number, normally 0, used to credit a finished paper or Excel
-  tracker that was uploaded instead of being logged online).
+- A participant's **score** = sum of their check-ins' points. Nothing else adds to it.
 - **Editable window**: a participant may create/edit check-ins for date `d` when `d` is a
   challenge day, `d ≤ today` and `d ≥ today − grace_days` (default `grace_days = 1`, so
   today and yesterday). This also lets the last day(s) be logged right after the
@@ -149,9 +154,8 @@ users(id INTEGER PK AUTOINCREMENT, name TEXT, name_key TEXT UNIQUE,
       email TEXT NOT NULL, email_key TEXT UNIQUE,
       goal TEXT DEFAULT '', pin_hash TEXT, pin_salt TEXT,
       failed_logins INTEGER DEFAULT 0, locked_until TEXT NULL,
-      bonus_points INTEGER DEFAULT 0, bonus_note TEXT DEFAULT '',
       -- denormalized aggregates, recomputed from the user's check-ins on every write:
-      points INTEGER DEFAULT 0   /* check-in points only; score = points + bonus_points */,
+      points INTEGER DEFAULT 0   /* the score: the sum of the check-ins' points */,
       days INTEGER DEFAULT 0, total_acts INTEGER DEFAULT 0,
       last_date TEXT NULL, run_len INTEGER DEFAULT 0, best_streak INTEGER DEFAULT 0,
       created_at TEXT, last_active_at TEXT NULL)
@@ -161,8 +165,6 @@ checkins(user_id INTEGER, date TEXT, acts TEXT /* JSON array of activity ids, as
 sessions(token_hash TEXT PRIMARY KEY, kind TEXT CHECK(kind IN('user','admin')),
          user_id INTEGER NULL, created_at TEXT, expires_at TEXT)
 rate_limits(bucket TEXT, key TEXT, window_start INTEGER, count INTEGER, PRIMARY KEY(bucket,key))
-uploads(id INTEGER PK AUTOINCREMENT, user_id INTEGER, filename TEXT, size INTEGER, created_at TEXT)
-upload_chunks(upload_id INTEGER, seq INTEGER, data BLOB, PRIMARY KEY(upload_id, seq))
 ```
 
 - `users.run_len` = length of the consecutive-day run ending at `last_date` (the latest
@@ -180,19 +182,20 @@ upload_chunks(upload_id INTEGER, seq INTEGER, data BLOB, PRIMARY KEY(upload_id, 
   on the date. Once it has been taken off the day it cannot be put back. An activity
   that was ever logged cannot be hard deleted (409 → archive instead); tier is
   immutable after creation.
-- The tables also carry `NOT NULL` constraints and indexes on `sessions(user_id)` and
-  `uploads(user_id)`.
-- Uploaded files live in D1 because R2 is not enabled on the account: 256 KB chunks in
-  `upload_chunks`, written with batches of at most 4 chunk inserts, read back a few
-  chunks at a time and streamed. D1 passes a bound BLOB, and hands one back, as a JSON
-  array with one number per byte, which costs far too much CPU. So the bytes cross the
-  binding as hex text: `unhex(?)` on write and `hex(data)` on read, converted in the
-  Worker with the runtime's native `Uint8Array` hex methods. The column still holds a
-  real BLOB.
-- A row in `uploads` has `size = 0` while its chunks are being written and gets its real
-  size in the same transaction as the last chunks. Rows with size 0 are never listed,
-  counted or downloadable, and are cleared out after 10 minutes. Both caps (per person
-  and in total) are checked when the row is reserved and again when it is finished.
+- The tables also carry `NOT NULL` constraints and an index on `sessions(user_id)`.
+- **The live database is older than this schema, and nothing migrates it.** An earlier
+  version created it, and it keeps what that version made and this one no longer uses:
+  the columns `users.bonus_points` and `users.bonus_note` and the tables `uploads` and
+  `upload_chunks`. Nothing reads or writes them, and nothing alters or drops them. The
+  Worker has to behave the same on that database and on a brand-new one, so:
+  - no `ALTER` or `DROP` statement anywhere, and no SQL that names those columns or tables;
+  - every `INSERT` names its columns, and every `SELECT` names the columns it reads
+    (never `*` from a table);
+  - what the API returns is built field by field (most of it in `src/lib/views.js`),
+    never by passing a database row through;
+  - the schema must not ask for a table, column or index the live database lacks
+    (`CREATE TABLE IF NOT EXISTS` would not add it there). Adding one needs a migration
+    of its own, planned for both kinds of database.
 
 ### Settings keys and defaults
 
@@ -279,8 +282,8 @@ All API routes live under `/api/`. JSON in, JSON out, `Cache-Control: no-store`.
   `admin_not_configured` 503, `server_error` 500.
 - Mutating requests (POST/PUT/PATCH/DELETE) must have `Content-Type: application/json`
   (else 415 `bad_request`) and, when an `Origin` header is present, its host must equal
-  the request host (else 403 `forbidden`). The single exception to the content type is
-  the file upload route, which takes `application/octet-stream`. No CORS headers are ever sent.
+  the request host (else 403 `forbidden`). There is no exception: a request with any
+  other content type is refused before its route is looked at. No CORS headers are ever sent.
 - JSON bodies over 16 KB → 413 `too_large`. A body field the route does not know → 400
   naming it (so a typo never passes silently; in particular `goal` is not accepted on
   join). Unknown `/api/*` route → 404 JSON. A known path with the wrong method → 405
@@ -314,7 +317,7 @@ All API routes live under `/api/`. JSON in, JSON out, `Cache-Control: no-store`.
 - A request whose session cookie no longer maps to a live session is answered 401
   together with a `Set-Cookie` that drops the stale cookie.
 - IP rate limits (fixed window, `CF-Connecting-IP`, fall back to `"local"`): join 200/hour,
-  login 300/15 min, admin login 10/15 min, uploads 60/hour (`src/lib/limits.js`). → 429
+  login 300/15 min, admin login 10/15 min (`src/lib/limits.js`). → 429
   `rate_limited`. The join and sign-in limits are deliberately far above what a team
   needs: everyone may share one address (event Wi-Fi, or a mobile carrier's shared
   addresses) and will join within the same hour of the link going out. They stop a
@@ -372,9 +375,8 @@ When `TEST_MODE` is not `"1"` the header is ignored.
                "max_monthly": 10 },  // sum of monthly points
   "stats": { "participants": 12, "checkins_today": 7, "total_activities": 431 },
   "leaderboard": [
-    { "rank": 1, "id": 4, "name": "Sam", "goal": "", "points": 120, "bonus_points": 0,
-      "days": 3, "streak": 3, "best_streak": 3, "logged_today": true,
-      "joined_at": "2026-11-30T18:00:00.000Z" }
+    { "rank": 1, "id": 4, "name": "Sam", "goal": "", "points": 120, "days": 3, "streak": 3,
+      "best_streak": 3, "logged_today": true, "joined_at": "2026-11-30T18:00:00.000Z" }
   ],
   "feed": [   // newest first, max 20, merged from recent check-ins and recent joins
     // "daily" counts the logged daily activities that are on the list now, so it never
@@ -383,9 +385,6 @@ When `TEST_MODE` is not `"1"` the header is ignored.
       "daily_total": 11, "extras": 2, "points": 18, "perfect": false, "at": "…" },
     { "type": "join", "user_id": 9, "name": "Alex", "at": "…" }
   ],
-  // The server's own limits for uploaded trackers, so the app can explain a refusal
-  // before sending anything:
-  "upload_limits": { "max_bytes": 5242880, "max_files": 5, "extensions": ["pdf", "xlsx", "…"] },
   // Whether each session cookie came with this request. It says nothing about whether
   // the session is still valid; it lets a page skip asking "who am I?" (GET /api/me,
   // GET /api/admin/overview) when the answer could only be a 401.
@@ -393,8 +392,8 @@ When `TEST_MODE` is not `"1"` the header is ignored.
 }
 ```
 
-Everywhere in the API, a user's `points` means their **score** (check-in points +
-`bonus_points`); `bonus_points` is also given separately so the UI can say where it came from.
+Everywhere in the API, a user's `points` is their **score**: the sum of the points of
+their check-ins.
 
 `starts_at`/`ends_at` must be correct for any IANA zone including DST transitions
 (compute the UTC instant of a local wall-clock time properly; unit-test it, including a
@@ -402,45 +401,8 @@ kickoff time that falls in a spring-forward gap, which resolves to the first val
 instant after the gap).
 
 `GET /api/users/:id` — public profile for the leaderboard drill-down:
-`{ ok, user: { id, name, goal, points, bonus_points, days, streak, best_streak, rank, joined_at },
+`{ ok, user: { id, name, goal, points, days, streak, best_streak, rank, joined_at },
    days: { "2026-12-01": { "points": 22, "daily": 10, "extras": 2 } } }`. 404 if unknown.
-
-`GET /api/tracker.pdf` and `GET /api/tracker.xlsx` — a blank tracker for people who
-prefer paper or a spreadsheet, generated on request from the live settings and active
-activities so it never goes stale. No auth. `Content-Disposition: attachment` with file
-names `December-Finisher-2026-Tracker.pdf` / `.xlsx` (title and subtitle, non-alphanumerics → `-`).
-Both are written by small dependency-free generators in `src/` (pure modules, unit-tested).
-
-- **PDF**: US Letter landscape, standard Helvetica / Helvetica-Bold (WinAnsi; curly
-  quotes and dashes are mapped, accented letters WinAnsi lacks keep their base letter,
-  anything else outside WinAnsi prints as "?"). Title, date range, a "Name ______" line,
-  one line of instructions with the point values. **Daily** grid: one row per daily
-  activity (label on the left, wrapped or shortened to fit), one small checkbox column
-  per challenge day with the weekday initial and day-of-month above it, heavier rules
-  between challenge weeks, and a write-in "Done" column. A challenge longer than 35 days
-  gets two day grids, each with its month above. **Weekly** grid: one row per weekly
-  activity, one box per challenge week headed "Wk 1 · Dec 1–7" (on two lines when the
-  columns are too narrow for one). **Monthly**: one "Done" box per activity. A **SCORE**
-  box with one line per tier ("Daily ____ boxes × 1 pt = ____"; a tier with mixed point
-  values prints each row's points instead) and "TOTAL ____ of 441", and a footer line
-  telling the person to upload a photo or scan of the tracker at `<host>/#rules` and to
-  name the file "Your Name - December Finisher 2026". It must paginate cleanly when the
-  organizer has many activities (e.g. 20 daily + 10 weekly + 10 monthly) and when labels
-  are 90 chars. It should look like a form someone designed, printed in black and white.
-  The only metadata is the title, so the same list always gives the same bytes.
-- **XLSX**: one sheet "Tracker" with the same structure, all three blocks sharing one
-  set of day columns. Name cell and a running "Total points N of max" beside it; daily
-  block with a column per challenge day where any non-empty cell counts; weekly block
-  with one merged cell per challenge week, spanning that week's day columns; monthly
-  block with one merged "Mark x" cell per activity; per-row "Done" (`COUNTA`) and
-  "Points" (`Done × pts`) formulas, tier subtotals, total and maximum. Bold headers,
-  header fills in the site's tier colours (cobalt, pine, amber), sensible column widths,
-  frozen label column and header rows, landscape fit-to-width print setup,
-  `fullCalcOnLoad`. It must open with no repair prompt in Excel and work in Google
-  Sheets, Numbers and LibreOffice.
-- Both: runs of whitespace in a label or title are collapsed to one space. In the file
-  name, accented letters keep their base letter before other characters become "-"; a
-  title without any letter or digit gives "Tracker.pdf" / "Tracker.xlsx".
 
 ### Participant
 
@@ -461,14 +423,11 @@ up a second time needs to hear "sign in instead". Joining is allowed in any phas
 {
   "ok": true,
   "user": { "id": 4, "name": "Sam", "email": "sam@example.com", "goal": "", "joined_at": "…",
-            "points": 120, "bonus_points": 0, "bonus_note": "", "days": 3, "streak": 3,
-            "best_streak": 3, "rank": 1 },
+            "points": 120, "days": 3, "streak": 3, "best_streak": 3, "rank": 1 },
   "checkins": {
     "2026-12-01": { "activities": [1, 2, 3, 13, 18], "points": 11, "daily": 3, "extras": 2,
                     "updated_at": "…" }
-  },
-  "uploads": [ { "id": 7, "filename": "Sam - December Finisher 2026.pdf", "size": 183220,
-                 "created_at": "…" } ]   // newest first
+  }
 }
 ```
 
@@ -489,20 +448,6 @@ body), `not_started` (before check-ins open; the message says when they open), `
 `ignored[].on` is present for the `*_done` reasons. `archived` is reported for an
 archived activity that is not already part of that date's check-in; one that is stays.
 
-`PUT /api/uploads?name=<url-encoded file name>` — body is the raw file,
-`Content-Type: application/octet-stream`. Participant session required. Limits: 1 byte to
-5 MB (413 `too_large`; reject on `Content-Length` before reading and enforce again while
-reading); extension must be one of pdf, xlsx, xls, csv, numbers, jpg, jpeg, png, heic,
-webp (case-insensitive); at most 5 files per participant (409 `conflict`: delete one
-first); at most 300 MB stored in total (409 `conflict`: ask the organizer). The stored
-file name is sanitized: only the last path segment is kept, control and invisible
-characters go, and a name over 120 characters is shortened, keeping its extension.
-An empty file is 400 `bad_request` (`field: "file"`). The uploads rate limit is counted
-before the body is read, so oversized attempts count too.
-Returns the `GET /api/me` body. Allowed in every phase.
-
-`DELETE /api/uploads/:id` → the participant's own upload only (404 otherwise) → `GET /api/me` body.
-
 ### Admin
 
 Admin auth is separate from participant accounts.
@@ -519,11 +464,8 @@ rate-limit counters older than a day.
    admin_password_source: "database" | "environment",
    phase, scoring, stats,
    activities: [ { id, tier, label, points, sort, archived, times_logged } ],  // includes archived
-   users: [ { id, name, email, goal, points, bonus_points, bonus_note, days, streak,
-              best_streak, rank, last_date, joined_at, last_active_at, locked: bool,
-              upload_count } ],  // leaderboard order
-   uploads: [ { id, user_id, user_name, filename, size, created_at } ],  // newest first
-   storage: { upload_bytes, upload_limit_bytes } }`
+   users: [ { id, name, email, goal, points, days, streak, best_streak, rank, last_date,
+              joined_at, last_active_at, locked: bool } ] }`  // leaderboard order
 
 `PUT /api/admin/settings` `{ any subset of the editable keys }` → validates and saves;
 returns the overview body. The overview's `settings` object can be sent back as it is
@@ -538,32 +480,27 @@ recompute of streaks.
 All four return the overview body. Label 2–90 chars; points integer 0–100; at most 100
 activities per tier.
 
-`PATCH /api/admin/users/:id` `{ name?, email?, goal?, new_pin?, unlock?: true,
-bonus_points? (integer 0–100000), bonus_note? (≤ 140 chars) }` → overview. A new PIN
+`PATCH /api/admin/users/:id` `{ name?, email?, goal?, new_pin?, unlock?: true }` →
+overview. Any other field is refused (400 naming it), like everywhere else. A new PIN
 also unlocks the account and signs the participant out everywhere.
-`DELETE /api/admin/users/:id` → removes the user, their sessions, check-ins and uploads → overview.
-`GET /api/admin/users/:id/checkins` → `{ ok, user: {…admin fields}, checkins: {same shape as /api/me}, uploads }`.
+`DELETE /api/admin/users/:id` → removes the user, their sessions and check-ins → overview.
+`GET /api/admin/users/:id/checkins` → `{ ok, user: {…admin fields}, checkins: {same shape as /api/me} }`.
 `PUT /api/admin/users/:id/checkins/:date` `{ activities }` → same semantics as the
 participant route (archived activities already on the day stay, and the organizer can
 take one off), but any challenge day ≤ today is allowed. Returns
 `{ ok, user, checkins, saved }`.
 
-`GET /api/admin/uploads/:id` → the file: `Content-Type: application/octet-stream`,
-`Content-Disposition: attachment` with the stored file name (RFC 5987 `filename*`),
-`X-Content-Type-Options: nosniff`, `Content-Length`. Byte-exact.
-`DELETE /api/admin/uploads/:id` → overview.
-
 `GET /api/admin/export?type=leaderboard|checkins|daily` → `text/csv; charset=utf-8` with a
 UTF-8 BOM (Excel) and `Content-Disposition: attachment; filename="december-finisher-<type>-<today>.csv"`.
-- `leaderboard`: rank, name, email, score, checkin_points, bonus_points, bonus_note, days_logged, current_streak, best_streak, uploads, joined_at, last_active_at
+- `leaderboard`: rank, name, email, score, days_logged, current_streak, best_streak, joined_at, last_active_at
 - `checkins` (long format, one row per logged activity): name, date, week, tier, activity, points
-- `daily` (matrix): name, then one column per challenge date holding that day's points, then bonus, then total
+- `daily` (matrix): name, then one column per challenge date holding that day's points, then total
 Proper CSV quoting; cells beginning with `=`, `+`, `-`, `@` are prefixed with `'` (formula-injection guard).
 
 `POST /api/admin/recompute` → overview.
 `POST /api/admin/reset` `{ scope: "checkins" | "participants", confirm: "RESET" }` →
-"checkins" deletes all check-ins and zeroes aggregates, bonus points and their notes (uploads stay);
-"participants" also deletes all users, participant sessions and uploads. Returns the overview body.
+"checkins" deletes all check-ins and zeroes the aggregates;
+"participants" also deletes all users and participant sessions. Returns the overview body.
 `PUT /api/admin/password` `{ new_password }` (≥ 10 chars) → stores a hash in
 `settings.admin_password_hash` and invalidates other admin sessions (the one that made
 the change stays signed in).
@@ -574,7 +511,7 @@ Audience: team members on their phones, opening it once or twice a day. The dail
 must be fast: open → tap what you did → done. Mobile-first; also good on desktop.
 
 - **No build step, no frameworks.** ES modules. Every piece of user-supplied text (names,
-  goals, announcement, activity labels, why_text, file names) is rendered with
+  goals, announcement, activity labels, why_text) is rendered with
   `textContent` or escaped — never interpolated into `innerHTML` unescaped.
 - A strict CSP is served (`script-src 'self'`): no inline `<script>`, no inline event
   handlers. Inline `style` attributes are allowed.
@@ -658,9 +595,8 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      plain roster of who has joined. The signed-in user's row is highlighted and
      reachable with a "Jump to me" control; search and "Jump to me" appear from 8
      participants. Tapping anyone opens a profile sheet with that person's month heatmap
-     (from `/api/users/:id`; mention bonus points when non-zero as "includes N pts from
-     an uploaded tracker"; another person's unlogged days are shown plain, not marked as
-     missed; going back, or to another view, closes the sheet, and while it is open
+     (from `/api/users/:id`; another person's unlogged days are shown plain, not marked
+     as missed; going back, or to another view, closes the sheet, and while it is open
      the page behind it does not scroll). Recent activity feed:
      the 8 newest items, with "Show N more". Refreshes every 60 s while the tab is
      visible and on tab focus, and at once when the person joins or changes their name.
@@ -686,7 +622,7 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        open the static "Check-ins open Tue, Dec 1 at 8:00 AM Central Time" line;
      - account settings, collapsed by default: edit name / email / optional goal / PIN.
      On later visits a signed-in person still lands on Today by default.
-  4. **Rules** (`#rules`) — in this order:
+  4. **Rules** (`#rules`) — exactly two sections, in this order:
      - **Why we do this** — `why_text`.
      - **How it works** — generated from live settings and scoring, never hard-coded:
        when it runs ("Runs December 1 through December 31. Check-ins open December 1
@@ -707,22 +643,6 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        they are all equal, otherwise list the range. In a challenge that spans more
        than one month the monthly tier is called "one-time" ("One time" as a heading,
        "once in the challenge").
-     - **How to take part** — points decide the standings; to be counted, log your
-       activities online here (preferred), or upload a finished PDF or Excel tracker
-       below. Starting late is fine.
-     - **Track on your own: PDF or Excel** — "Prefer paper? Download a tracker, fill it
-       in, and upload it when you finish." Two download buttons (`/api/tracker.pdf`,
-       `/api/tracker.xlsx`). "Name your file: *Your Name* - December Finisher 2026" (the
-       signed-in participant's name and the live title/subtitle). An upload control
-       (file picker, also drag-and-drop on desktop; accepts the allowed types; shows
-       progress, success and the server's error message) and the list of the
-       participant's uploaded files with size, date and a delete button (which asks
-       once, inline: Delete / Keep). A file of the wrong type, an empty one or one over
-       the size limit is refused with an explanation before anything is sent, using
-       `upload_limits` from `/api/state`. The file goes out as the raw request body
-       through `XMLHttpRequest`, which is what can report progress. Someone who has
-       left the Rules view when an upload ends is told the outcome in a toast. Signed-out
-       visitors see "Join or sign in to upload" instead of the control.
 - **The team's logo** (`public/brand/invictus.svg`, a single-colour vector) appears in
   exactly two places, both on the Leaderboard (home) view, the way the organizer's
   reference site places a logo — but with **no caption of any kind** (it is not a
@@ -782,7 +702,12 @@ the participant app must look like it.
 
 - `docs/design/screens/*.png` — the approved renders (390 × 844 at 2×): home, home
   scrolled to "Why we do this", join, My December, Today (top and lower), leaderboard,
-  Rules (top and the tracker box). Open every one of them before writing any CSS.
+  Rules. Open every one of them before writing any CSS. Two of them are older than the
+  Rules view as it is now and are kept only as a record of the look: the lower half of
+  `06-rules.png` shows a third section, and `06b-rules-trackers.png` the box it led to.
+  Both were removed, from the product and from the mock. The Rules view ends with the
+  maximum score, and nothing below it in those two images is part of the product or
+  may be built.
 - `docs/design/mock.html` + `docs/design/mock.css` — the static source of those renders
   (`mock.html?s=home|join|me|today|board|rules`). Port its structure, class ideas, type
   scale, spacing and component styling into the real app; do not link to `docs/` from
@@ -834,15 +759,14 @@ cobalt for actions, display font for headings and numbers.
   (`session_hint.organizer`) is shown the gate at once, without asking for the overview.
 - **Overview**: phase, participants, check-ins today, total activities, the top score
   against the maximum, CSV export buttons (three types), link to the public site, and a
-  "Needs your attention" block (people with an uploaded tracker and no tracker points
-  yet; people locked out). The list beside them follows the challenge: who has joined
+  "Needs your attention" block (people locked out). The list beside them follows the
+  challenge: who has joined
   until check-ins open, who hasn't logged today while they run (with "Log for them"),
   the final standings once it is over.
 - **Participants**: searchable, sortable table (rank, name, points, days, streak, last
-  logged date, joined, email, uploads, locked). The "Locked" column is empty except for
+  logged date, joined, email, locked). The "Locked" column is empty except for
   locked-out people, who get a lock that is also the unlock button. Row actions: edit
-  (name / email / goal, and **"Points from an uploaded tracker"** = `bonus_points` with
-  a note), reset PIN (admin types a PIN or generates a random four-digit one that is
+  (name / email / goal), reset PIN (admin types a PIN or generates a random four-digit one that is
   never a single repeated digit or a straight run, and is shown it once), unlock,
   remove (confirm), and **edit check-ins**: pick any challenge day ≤ today from a month
   grid, toggle activities for that person and press "Save this day" (uses the admin
@@ -856,16 +780,11 @@ cobalt for actions, display font for headings and numbers.
   and shows the day as it now is. Closing the edit dialog with Escape or its close
   button asks first too when something was typed.
   Below 1100 px the table becomes a list of cards with a "Sort by" menu.
-- **Uploaded trackers**: every uploaded file with participant, file name, size and date;
-  download, delete, and a shortcut to that participant's "Points from an uploaded
-  tracker" field so the organizer can open the file, read the total and credit it.
-  Shows storage used against the limit.
 - **Activities**: three columns/sections by tier; inline edit of label and points; add;
   archive/unarchive; delete (offered only while never logged; a line at the top says
   that logged ones can only be archived); move up/down (persisted with the order
   route); shows times logged and the maximum score with each tier's share. While an
   edit is typed, a preview says what the maximum would become.
-  Notes that the downloadable PDF/Excel trackers follow this list automatically.
 - **Settings**: every editable key with validation and help text (timezone as a searchable
   input backed by `Intl.supportedValuesOf('timeZone')`), in one form with one Save that
   sends only what changed; change admin password. The limits of section 3 are checked
@@ -881,9 +800,8 @@ cobalt for actions, display font for headings and numbers.
 - Every mutation shows success/failure feedback; server `error.message` is surfaced.
   A 401 from any call returns to the password gate, with open dialogs closed and no
   participant data left in the page behind it.
-- Exports and uploaded files are downloaded through links that check the session first,
-  so an expired session returns to the gate instead of saving the server's error
-  message as the file.
+- Exports are downloaded through links that check the session first, so an expired
+  session returns to the gate instead of saving the server's error message as the file.
 - The overview is refetched quietly when the tab becomes visible, a section is opened or
   the check-in editor is opened, and the data is more than 30 seconds old; a Refresh
   button does it on demand.
@@ -902,22 +820,19 @@ cobalt for actions, display font for headings and numbers.
   DST-observing zone and a zone ahead of UTC), week indexing with a short last week,
   kickoff instant and phase on the start date (one minute before and at the kickoff),
   check-in opening (one minute before and at it; opening before and after the kickoff),
-  editable window, streak/best streak, ranking with ties and bonus points,
-  scoring/max score, CSV quoting, the PDF writer (structure: header, xref offsets that
-  actually point at their objects, page count grows with content, text escaping) and the
-  XLSX writer (valid ZIP with correct CRC-32s and sizes, required parts present,
-  well-formed XML, formulas reference the right ranges).
+  editable window, streak/best streak, ranking with ties, scoring/max score, CSV
+  quoting, and the schema against the one the live database was created with (it asks
+  for nothing that database lacks, and runs on it without changing anything).
 - API tests against real `wrangler dev` (use `--var TEST_MODE:1 --var ADMIN_PASSWORD:…`,
   a fresh `--persist-to` directory and `X-Test-Now`) covering: join/login/logout, PIN
   lockout, name and email uniqueness, join code, check-in happy path, weekly/monthly
   uniqueness and `ignored`, editable window (today, yesterday, two days ago, future,
   one minute before check-ins open vs at the opening, between the opening and the
-  kickoff, after end + grace), leaderboard order/ranks/streaks across days, bonus
-  points in score and rank, privacy (no email or PIN material in public payloads),
-  CSRF/content-type guards, tracker downloads, uploads (type and size limits, per-user
-  and total caps, a 5 MB random file round-trips byte-exact through admin download,
-  ownership on delete, removal with the user), every admin route, recompute after a
-  points change, exports, resets.
+  kickoff, after end + grace), leaderboard order/ranks/streaks across days, privacy
+  (no email or PIN material in public payloads), CSRF/content-type guards, every admin
+  route, recompute after a points change, exports, resets. A second server runs on a
+  database shaped like the live one (section 3), with rows in what is no longer used,
+  and the main flows are repeated there: none of it may show or count.
 - Unit tests over the site's own files: everything in `public/` has a type the pack
   script knows and resolves every local address it points at, nothing is loaded from
   another host, the `modulepreload` list equals the import graph, the Content-Security-
@@ -928,8 +843,8 @@ cobalt for actions, display font for headings and numbers.
   cover the first day (before check-ins open, between the opening and the kickoff, after
   the kickoff, and a page left open across each moment), the daily check-in (autosave,
   a burst of taps, a failed save and its recovery, the next day, the grace window), the
-  leaderboard, accounts, the Rules view with the maximum score's working and the
-  trackers, the organizer panel, the end of the challenge, the team's logo, and a
+  leaderboard, accounts, the Rules view with the maximum score's working, the
+  organizer panel, the end of the challenge, the team's logo, and a
   deployment without an organizer password. Every page a test opens must stay free of
   console errors, failed requests, policy violations and requests to other hosts,
   apart from error answers the test provokes on purpose and declares.

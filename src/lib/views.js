@@ -22,6 +22,17 @@ export function streakContext(settings, nowMs) {
   return { anchor: streakAnchor(dateInZone(nowMs, settings.timezone), settings.end_date) };
 }
 
+/** `activities` of /api/state: the active list, built field by field like every other shape. */
+export function activityList(activities) {
+  return activities.map((activity) => ({
+    id: activity.id,
+    tier: activity.tier,
+    label: activity.label,
+    points: activity.points,
+    sort: activity.sort,
+  }));
+}
+
 export function buildStats(users, today) {
   return {
     participants: users.length,

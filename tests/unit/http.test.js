@@ -3,8 +3,7 @@ import { describe, test } from 'node:test';
 
 import { requestNow } from '../../src/clock.js';
 import {
-  BINARY_TYPE, HttpError, JSON_TYPE, assertTrustedMutation, buildCookie, errorResponse, fileResponse, isMutating, ok,
-  readBody, readCookie, readJsonObject,
+  HttpError, assertTrustedMutation, buildCookie, errorResponse, fileResponse, isMutating, ok, readCookie, readJsonObject,
 } from '../../src/http.js';
 
 const URL_TEXT = 'https://finisher.example/api/thing';
@@ -13,7 +12,7 @@ function request({ method = 'POST', headers = {}, body } = {}) {
   return new Request(URL_TEXT, { method, headers, body, duplex: body instanceof ReadableStream ? 'half' : undefined });
 }
 
-/** A body that arrives in pieces and announces no length, like a chunked upload. */
+/** A body that arrives in pieces and announces no length. */
 function streamOf(...pieces) {
   return new ReadableStream({
     start(controller) {
@@ -65,22 +64,20 @@ describe('responses', () => {
 
 describe('the guard on requests that change something', () => {
   const url = new URL(URL_TEXT);
-  const guard = (headers, expectedType = JSON_TYPE) => () => assertTrustedMutation(request({ headers }), url, expectedType);
+  const guard = (headers) => () => assertTrustedMutation(request({ headers }), url);
 
   test('only POST, PUT, PATCH and DELETE change something', () => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(isMutating(method), true, method);
     for (const method of ['GET', 'HEAD', 'OPTIONS']) assert.equal(isMutating(method), false, method);
   });
 
-  test('the content type must be the one the route expects', () => {
+  test('the content type must be JSON', () => {
     guard({ 'Content-Type': 'application/json' })();
     guard({ 'Content-Type': 'Application/JSON; charset=utf-8' })();
-    guard({ 'Content-Type': 'application/octet-stream' }, BINARY_TYPE)();
-    for (const headers of [{}, { 'Content-Type': 'text/plain' }, { 'Content-Type': 'application/x-www-form-urlencoded' }]) {
-      assert.throws(guard(headers), { status: 415, code: 'bad_request' });
+    const others = ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'application/octet-stream'];
+    for (const headers of [{}, ...others.map((type) => ({ 'Content-Type': type }))]) {
+      assert.throws(guard(headers), { status: 415, code: 'bad_request' }, JSON.stringify(headers));
     }
-    assert.throws(guard({ 'Content-Type': 'application/json' }, BINARY_TYPE), { status: 415, code: 'bad_request' });
-    assert.throws(guard({ 'Content-Type': 'application/octet-stream' }), { status: 415, code: 'bad_request' });
   });
 
   test('an Origin header, when present, must be this site', () => {
@@ -93,6 +90,7 @@ describe('the guard on requests that change something', () => {
 });
 
 describe('request bodies', () => {
+  const encoder = new TextEncoder();
   const json = (body, headers = {}) => readJsonObject(request({ headers: { 'Content-Type': 'application/json', ...headers }, body }));
 
   test('a JSON object is parsed; an empty body counts as {}', async () => {
@@ -112,8 +110,8 @@ describe('request bodies', () => {
 
   test('JSON over 16 KB is refused as too large, even when no length is announced', async () => {
     const big = JSON.stringify({ text: 'x'.repeat(16 * 1024) });
-    const declared = await rejection(json(big));
-    assert.deepEqual([declared.status, declared.code], [413, 'too_large']);
+    const whole = await rejection(json(big));
+    assert.deepEqual([whole.status, whole.code, whole.message], [413, 'too_large', 'That request is too large.']);
 
     const half = new TextEncoder().encode('x'.repeat(10 * 1024));
     const streamed = await rejection(json(streamOf(half, half)));
@@ -123,22 +121,25 @@ describe('request bodies', () => {
     assert.equal((await json(fits)).text.length, 15 * 1024);
   });
 
-  test('readBody joins the pieces of a body in order', async () => {
-    const body = streamOf(Uint8Array.of(1, 2, 3), Uint8Array.of(), Uint8Array.of(4), Uint8Array.of(5, 6));
-    assert.deepEqual([...(await readBody(request({ body }), 6, 'Too big.'))], [1, 2, 3, 4, 5, 6]);
-    assert.equal((await readBody(request({ method: 'GET' }), 6, 'Too big.')).length, 0);
+  test('a body that announces more than 16 KB is refused before any of it is read', async () => {
+    const announced = await rejection(json(streamOf(encoder.encode('{}')), { 'Content-Length': String(16 * 1024 + 1) }));
+    assert.deepEqual([announced.status, announced.code], [413, 'too_large']);
   });
 
-  test('readBody stops at the limit: by the announced length, or while reading', async () => {
-    const announced = request({ headers: { 'Content-Length': '7' }, body: streamOf(Uint8Array.of(1)) });
-    const refused = await rejection(readBody(announced, 6, 'Too big.'));
-    assert.deepEqual([refused.status, refused.code, refused.message], [413, 'too_large', 'Too big.']);
+  test('exactly 16 KB still fits, one byte more does not', async () => {
+    const wrapper = JSON.stringify({ text: '' }).length;
+    const exact = JSON.stringify({ text: 'x'.repeat(16 * 1024 - wrapper) });
+    assert.equal(encoder.encode(exact).length, 16 * 1024);
+    assert.equal((await json(streamOf(encoder.encode(exact)))).text.length, 16 * 1024 - wrapper);
+    assert.equal((await rejection(json(streamOf(encoder.encode(`${exact} `))))).code, 'too_large');
+  });
 
-    const sneaky = request({ body: streamOf(new Uint8Array(4), new Uint8Array(3)) });
-    assert.equal((await rejection(readBody(sneaky, 6, 'Too big.'))).code, 'too_large');
-
-    const exact = request({ body: streamOf(new Uint8Array(4), new Uint8Array(2)) });
-    assert.equal((await readBody(exact, 6, 'Too big.')).length, 6);
+  test('a body that arrives in pieces is put together in order', async () => {
+    // Cut in the middle of a character that takes two bytes, and with an empty piece in between.
+    const bytes = encoder.encode('{"name":"Zo\u00EB","pin":"0421"}');
+    const cut = bytes.indexOf(0xC3) + 1;
+    const pieces = streamOf(bytes.subarray(0, 3), bytes.subarray(3, cut), new Uint8Array(0), bytes.subarray(cut));
+    assert.deepEqual(await json(pieces), { name: 'Zo\u00EB', pin: '0421' });
   });
 });
 

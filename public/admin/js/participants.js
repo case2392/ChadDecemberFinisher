@@ -17,7 +17,6 @@ const COLUMNS = [
   { key: 'last_date', label: 'Last logged', name: 'Last logged', first: 'asc' },
   { key: 'joined_at', label: 'Joined', name: 'Joined', first: 'desc' },
   { key: 'email', label: 'Email', name: 'Email', first: 'asc' },
-  { key: 'upload_count', label: 'Files', name: 'Uploaded files', first: 'desc' },
   { key: 'locked', label: 'Locked', name: 'Locked out', first: 'desc' },
 ];
 
@@ -29,7 +28,6 @@ const SORT_CHOICES = [
   { key: 'days', direction: 'desc', label: 'Most days logged' },
   { key: 'streak', direction: 'desc', label: 'Longest streak' },
   { key: 'joined_at', direction: 'desc', label: 'Newest first' },
-  { key: 'upload_count', direction: 'desc', label: 'Most uploaded files' },
   { key: 'locked', direction: 'desc', label: 'Locked out first' },
 ];
 
@@ -104,14 +102,6 @@ function lastLoggedCell(user, today) {
   return h('span', { title: formatDay(user.last_date), class: user.last_date === today ? 'is-today' : null }, text);
 }
 
-function pointsCell(user) {
-  return [
-    h('b', { class: 'num' }, formatNumber(user.points)),
-    user.bonus_points > 0 && h('small', { title: `Includes ${formatNumber(user.bonus_points)} points from an uploaded tracker` },
-      `incl. ${formatNumber(user.bonus_points)} tracker`),
-  ];
-}
-
 /**
  * Every control of a row has a stable id. The table is rebuilt whenever fresh data
  * arrives, and the id is how keyboard focus finds the same control again afterwards.
@@ -136,7 +126,7 @@ function rowActions(user) {
   const action = (name, label, props) => button(label, { class: 'btn-quiet', id: actionId(user, name), ...props });
   return h('div', { class: 'row-actions' },
     action('checkins', 'Check-ins', { 'aria-label': named('Edit check-ins'), onClick: () => openCheckinEditor(user.id) }),
-    action('edit', 'Edit', { 'aria-label': named('Edit details and tracker points'), onClick: () => openEditParticipant(user.id) }),
+    action('edit', 'Edit', { 'aria-label': named('Edit details'), onClick: () => openEditParticipant(user.id) }),
     action('pin', 'Reset PIN', { 'aria-label': named('Reset the PIN'), onClick: () => openResetPin(user.id) }),
     action('remove', 'Remove', {
       class: 'btn-quiet btn-quiet-danger', 'aria-label': `Remove ${user.name}`, onClick: () => confirmRemoveParticipant(user.id),
@@ -150,14 +140,13 @@ function row(user, { phase, settings }) {
     h('td', { class: 'c-name' },
       h('span', { class: 'cell-clip', title: user.name }, user.name),
       loggedToday && h('i', { class: 'dot', title: 'Logged today', role: 'img', 'aria-label': 'Logged today' })),
-    h('td', { class: 'c-points' }, pointsCell(user)),
+    h('td', { class: 'c-points' }, h('b', { class: 'num' }, formatNumber(user.points))),
     h('td', { class: 'c-days num', dataset: { label: 'Days' } }, user.days),
     h('td', { class: 'c-streak num', dataset: { label: 'Streak' } },
       user.streak, user.streak > 0 && icon('flame', 'ic flame')),
     h('td', { class: 'c-last_date', dataset: { label: 'Last logged' } }, lastLoggedCell(user, phase.today)),
     h('td', { class: 'c-joined_at', dataset: { label: 'Joined' } }, formatInstantDay(user.joined_at, settings.timezone)),
     h('td', { class: 'c-email' }, h('span', { class: 'cell-clip', title: user.email }, user.email)),
-    h('td', { class: 'c-upload_count num', dataset: { label: 'Files' } }, user.upload_count > 0 ? user.upload_count : h('span', { class: 'muted' }, '–')),
     h('td', { class: 'c-locked', dataset: user.locked ? { label: 'Locked out' } : null }, lockedCell(user)),
     h('td', { class: 'c-actions' }, rowActions(user)));
 }
@@ -231,7 +220,7 @@ export function mount(root) {
     h('header', { class: 'view-head' },
       h('h1', { class: 'view-title', id: 'title-participants' }, 'Participants'),
       h('p', { class: 'view-lead' },
-        "Everyone who has joined. Use a row's buttons to fix a check-in, edit details or tracker points, give a new PIN, or remove someone.")),
+        "Everyone who has joined. Use a row's buttons to fix a check-in, edit details, give a new PIN, or remove someone.")),
     h('div', { class: 'toolbar' },
       h('label', { class: 'search' }, icon('search'), search),
       h('label', { class: 'sort-pick' }, h('span', null, 'Sort by'), sortSelect),

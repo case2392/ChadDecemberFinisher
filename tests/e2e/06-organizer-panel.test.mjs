@@ -1,10 +1,8 @@
 // The organizer's panel, on a desktop screen: the password gate, fixing a check-in,
-// resetting a PIN, crediting an uploaded tracker, changing activities and settings,
-// exporting, and resetting check-ins. Every change is checked where it matters: on the
-// public site and in the API.
+// resetting a PIN, changing activities and settings, exporting, and resetting check-ins.
+// Every change is checked where it matters: on the public site and in the API.
 
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { after, before, describe, test } from 'node:test';
 
@@ -15,7 +13,6 @@ import {
 
 const TODAY = '2026-12-10';
 const NOW = at(TODAY, '20:00');
-const TRACKER_BYTES = randomBytes(70 * 1024);
 
 let browser;
 let api;
@@ -63,17 +60,16 @@ async function publicBoard() {
 // As it stands on the evening of December 10, before the organizer touches anything:
 //   Noah logged the 9th and 10th, three daily activities each   → 1st
 //   Mia  logged the 8th and 9th, two daily activities each      → 2nd
-//   Zoe  tracked on paper and uploaded her tracker              → no points yet
+//   Zoe  joined and has not logged a day                        → no points yet
 before(async () => {
   api = await resetChallenge();
   state = await fetchState(NOW);
   ids = idsByTier(state.activities);
   people.Mia = await joinByApi({ name: 'Mia Member', now: at('2026-12-03') });
   people.Noah = await joinByApi({ name: 'Noah Member', now: at('2026-12-03', '13:00') });
-  people.Zoe = await joinByApi({ name: 'Zoe Paper', now: at('2026-12-04') });
+  people.Zoe = await joinByApi({ name: 'Zoe Newcomer', now: at('2026-12-04') });
   for (const date of ['2026-12-08', '2026-12-09']) await logByApi(people.Mia, date, ids.daily.slice(0, 2), at(date));
   for (const date of ['2026-12-09', TODAY]) await logByApi(people.Noah, date, ids.daily.slice(0, 3), at(date));
-  expectOk(await people.Zoe.client.upload('Zoe Paper - tracker.pdf', TRACKER_BYTES, { now: at('2026-12-09') }));
 
   browser = await launchBrowser();
   panel = await openSite(browser, { now: NOW, viewport: DESKTOP });
@@ -112,7 +108,7 @@ describe('the password gate', () => {
     assert.deepEqual(figures.slice(0, 3), [data.stats.participants, data.stats.checkins_today, data.stats.total_activities]);
 
     const quiet = await page.locator('#view-overview .people .person-name').allInnerTexts();
-    assert.deepEqual(quiet.sort(), ['Mia Member', 'Zoe Paper']);
+    assert.deepEqual(quiet.sort(), ['Mia Member', 'Zoe Newcomer']);
     // A signed-in organizer reloads straight into the panel, without the gate.
     await page.reload();
     await page.locator('#app:not([hidden])').waitFor();
@@ -126,7 +122,7 @@ describe('participants', () => {
     assert.deepEqual((await publicBoard()).map(([rank, name]) => [rank, name]).slice(0, 2), [[1, 'Noah Member'], [2, 'Mia Member']]);
 
     await openSection('participants');
-    assert.deepEqual(await page.locator('#view-participants tbody tr .c-name .cell-clip').allInnerTexts(), ['Noah Member', 'Mia Member', 'Zoe Paper']);
+    assert.deepEqual(await page.locator('#view-participants tbody tr .c-name .cell-clip').allInnerTexts(), ['Noah Member', 'Mia Member', 'Zoe Newcomer']);
     await userRow(people.Mia.id).getByRole('button', { name: 'Edit check-ins for Mia Member' }).click();
     const editor = dialog();
     await editor.locator('.cal').waitFor();
@@ -213,61 +209,13 @@ describe('participants', () => {
   test('search finds people by name or email', async () => {
     const { page } = panel;
     const search = page.locator('#participant-search');
-    await search.fill('zoe.paper@');
-    assert.deepEqual(await page.locator('#view-participants tbody tr .c-name .cell-clip').allInnerTexts(), ['Zoe Paper']);
+    await search.fill('zoe.newcomer@');
+    assert.deepEqual(await page.locator('#view-participants tbody tr .c-name .cell-clip').allInnerTexts(), ['Zoe Newcomer']);
     await search.fill('MEMBER');
     assert.equal(await page.locator('#view-participants tbody tr').count(), 2);
     await search.fill('');
     assert.equal(await page.locator('#view-participants tbody tr').count(), 3);
     panel.watch.assertClean();
-  });
-});
-
-describe('uploaded trackers', () => {
-  test('a file downloads byte for byte, and crediting its points changes the public score', async () => {
-    const { page } = panel;
-    await openSection('trackers');
-    const [upload] = (await overview()).uploads;
-    const row = page.locator(`#view-trackers tr[data-upload-id="${upload.id}"]`);
-    assert.equal(flat(await row.locator('.c-person').innerText()), 'Zoe Paper');
-    assert.equal(flat(await row.locator('.file-name').innerText()), 'Zoe Paper - tracker.pdf');
-    assert.equal(flat(await row.locator('.c-credit').innerText()).toLowerCase(), 'not credited yet');
-
-    panel.watch.expectFailure({ path: `/api/admin/uploads/${upload.id}`, aborted: true });
-    const file = await download(page, () => row.getByRole('link', { name: 'Download Zoe Paper - tracker.pdf' }).click());
-    assert.equal(file.name, 'Zoe Paper - tracker.pdf');
-    assert.equal(Buffer.compare(file.bytes, TRACKER_BYTES), 0, 'the download is identical to what was uploaded');
-
-    const credit = 50;
-    await row.getByRole('button', { name: 'Credit tracker points to Zoe Paper' }).click();
-    const points = page.locator('#edit-bonus-points');
-    await points.waitFor();
-    assert.equal(await points.evaluate((input) => input === document.activeElement), true, 'the shortcut lands on the tracker-points field');
-    await points.fill(String(credit));
-    await page.locator('#edit-bonus-note').fill('Paper tracker, counted by hand');
-    assert.match(flat(await dialog().locator('.sum').innerText()), new RegExp(`= ${credit} points on the leaderboard$`));
-    await dialog().getByRole('button', { name: 'Save changes' }).click();
-    await toast('Zoe Paper: changes saved.').waitFor();
-    assert.equal(flat(await row.locator('.c-credit').innerText()), `${credit} pts credited`);
-    await focusLandsOn(`upload-${upload.id}-credit`);
-
-    const board = await publicBoard();
-    assert.deepEqual(board[0], [1, 'Zoe Paper', credit]);
-    const zoe = (await fetchState(NOW)).leaderboard.find((entry) => entry.id === people.Zoe.id);
-    assert.deepEqual([zoe.points, zoe.bonus_points, zoe.days], [credit, credit, 0]);
-    assert.match(flat(await page.locator('#view-trackers .storage').innerText()), /^Storage used 70 KB of 300 MB$/i);
-    panel.watch.assertClean();
-  });
-
-  test("the participant's profile says where those points came from", async () => {
-    const visitor = await openSite(browser, { now: NOW });
-    await visitor.goto('/');
-    await visitor.page.locator(`.board [data-user-id="${people.Zoe.id}"]`).click();
-    const note = visitor.page.locator('dialog.sheet[open] .bonus-note');
-    await note.waitFor();
-    assert.equal(await note.innerText(), 'Score includes 50 pts from an uploaded tracker.');
-    visitor.watch.assertClean();
-    await visitor.context.close();
   });
 });
 
@@ -343,21 +291,6 @@ describe('activities', () => {
     assert.match(flat(await phone.page.locator('.tier-daily .tier-rule').innerText()), /1–4 pts each$/);
     phone.watch.assertClean();
     await phone.context.close();
-  });
-
-  test('the downloadable trackers follow the list too', async () => {
-    const { page } = panel;
-    const lastWeekly = state.activities.find((activity) => activity.id === ids.weekly.at(-1));
-    for (const [link, extension] of [['Preview PDF', 'pdf'], ['Preview Excel', 'xlsx']]) {
-      panel.watch.expectFailure({ path: `/api/tracker.${extension}`, aborted: true });
-      const file = await download(page, () => page.getByRole('link', { name: link }).click());
-      const text = file.bytes.toString('latin1');
-      assert.equal(text.includes(added.label), true, `${extension}: the new activity is on the tracker`);
-      assert.equal(text.includes(renamed.label), true, `${extension}: the renamed activity is on the tracker`);
-      assert.equal(text.includes(lastWeekly.label), false, `${extension}: the archived activity is gone`);
-      assert.equal(text.includes(String((await fetchState(NOW)).scoring.max_points)), true, `${extension}: the maximum is the new one`);
-    }
-    panel.watch.assertClean();
   });
 });
 
@@ -450,6 +383,15 @@ describe('exports and resets', () => {
     return rows;
   }
 
+  /** Every date of the challenge, first to last. */
+  function challengeDates({ start_date: first, end_date: last }) {
+    const dates = [];
+    for (let day = new Date(`${first}T00:00:00Z`); day.toISOString().slice(0, 10) <= last; day.setUTCDate(day.getUTCDate() + 1)) {
+      dates.push(day.toISOString().slice(0, 10));
+    }
+    return dates;
+  }
+
   test('the leaderboard export downloads as a CSV that matches the standings', async () => {
     const { page } = panel;
     await openSection('overview');
@@ -457,19 +399,16 @@ describe('exports and resets', () => {
     const file = await download(page, () => page.getByRole('link', { name: 'Download the Leaderboard CSV' }).click());
     assert.match(file.name, /^december-finisher-leaderboard-\d{4}-\d{2}-\d{2}\.csv$/);
     const text = file.bytes.toString('utf8');
-    assert.equal(text.charCodeAt(0), 0xfeff, 'starts with a byte order mark for Excel');
+    assert.equal(text.charCodeAt(0), 0xfeff, 'starts with a byte order mark, which spreadsheet apps need to read the names right');
 
     const [header, ...rows] = parseCsv(text.slice(1));
-    assert.deepEqual(header, [
-      'rank', 'name', 'email', 'score', 'checkin_points', 'bonus_points', 'bonus_note', 'days_logged', 'current_streak',
-      'best_streak', 'uploads', 'joined_at', 'last_active_at',
-    ]);
+    assert.deepEqual(header, ['rank', 'name', 'email', 'score', 'days_logged', 'current_streak', 'best_streak', 'joined_at', 'last_active_at']);
     const { users } = await overview();
     assert.deepEqual(
-      rows.map((row) => [Number(row[0]), row[1], row[2], Number(row[3]), Number(row[5]), Number(row[7])]),
-      users.map((user) => [user.rank, user.name, user.email, user.points, user.bonus_points, user.days]),
+      rows.map((row) => [Number(row[0]), row[1], row[2], Number(row[3]), Number(row[4]), Number(row[5]), Number(row[6]), row[7]]),
+      users.map((user) => [user.rank, user.name, user.email, user.points, user.days, user.streak, user.best_streak, user.joined_at]),
     );
-    assert.equal(rows.find((row) => row[1] === 'Zoe Paper')[6], 'Paper tracker, counted by hand');
+    assert.equal(rows.every((row) => row.length === header.length), true, 'no row has a cell the header does not name');
     panel.watch.assertClean();
   });
 
@@ -483,9 +422,11 @@ describe('exports and resets', () => {
 
     const grid = await download(page, () => page.getByRole('link', { name: 'Download the Day-by-day grid CSV' }).click());
     const [gridHeader, ...gridRows] = parseCsv(grid.bytes.toString('utf8').slice(1));
-    assert.equal(gridHeader.length, 1 + data.phase.total_days + 2);
-    assert.deepEqual([gridHeader[0], gridHeader[1], gridHeader.at(-2), gridHeader.at(-1)], ['name', data.settings.start_date, 'bonus', 'total']);
+    assert.deepEqual(gridHeader, ['name', ...challengeDates(data.settings), 'total']);
+    assert.equal(gridHeader.length, 1 + data.phase.total_days + 1);
     assert.deepEqual(gridRows.map((row) => [row[0], Number(row.at(-1))]), data.users.map((user) => [user.name, user.points]));
+    const sumOfDays = (row) => row.slice(1, -1).reduce((sum, cell) => sum + Number(cell), 0);
+    assert.deepEqual(gridRows.map(sumOfDays), data.users.map((user) => user.points), "a total is the sum of that person's days");
     panel.watch.assertClean();
   });
 
@@ -504,8 +445,8 @@ describe('exports and resets', () => {
 
     const data = await overview();
     assert.equal(data.users.length, peopleBefore);
-    assert.equal(data.users.every((user) => user.points === 0 && user.days === 0 && user.bonus_points === 0), true);
-    assert.deepEqual([data.stats.total_activities, data.uploads.length], [0, 1], 'uploaded files stay');
+    assert.equal(data.users.every((user) => user.points === 0 && user.days === 0 && user.streak === 0), true);
+    assert.equal(data.stats.total_activities, 0);
     assert.equal((await publicBoard()).every(([, , points]) => points === 0), true);
     panel.watch.assertClean();
   });

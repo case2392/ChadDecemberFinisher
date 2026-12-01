@@ -1,12 +1,12 @@
 // What the app knows: the public challenge state, the signed-in participant, and the
 // server's clock. Views read `store` and re-render when `subscribe` listeners fire.
 
-import { api, uploadFile } from './api.js';
+import { api } from './api.js';
 
 export const store = {
   /** The latest /api/state body, or null before the first answer. */
   state: null,
-  /** `{ user, checkins, uploads }` of the signed-in participant, or null when signed out. */
+  /** `{ user, checkins }` of the signed-in participant, or null when signed out. */
   me: null,
   /** Why the latest refresh failed (an ApiError), or null when it worked. */
   refreshError: null,
@@ -82,7 +82,7 @@ export function refreshState() {
 }
 
 // ---------------------------------------------------------------- the participant
-// Several requests can return the participant's state (a save, an upload, a refresh).
+// Several requests can return the participant's state (a save, an account change, a refresh).
 // Each takes a ticket when it is sent, and an answer is dropped when a later-sent
 // request has already been applied, so an old answer never undoes a newer one.
 
@@ -121,7 +121,7 @@ function writeSessionHint(value) {
 function applyMe(body, ticket) {
   if (ticket < appliedTicket) return;
   appliedTicket = ticket;
-  store.me = body ? { user: body.user, checkins: body.checkins, uploads: body.uploads } : null;
+  store.me = body ? { user: body.user, checkins: body.checkins } : null;
   writeSessionHint(body ? SIGNED_IN : SIGNED_OUT);
   notify();
 }
@@ -189,13 +189,8 @@ export async function updateAccount(changes) {
   return body;
 }
 
-export const deleteUpload = (id) => meRequest(() => api('DELETE', `/api/uploads/${id}`));
-
 export const saveCheckin = (date, activityIds, { keepalive = false } = {}) =>
   meRequest(() => api('PUT', `/api/checkins/${date}`, { json: { activities: activityIds }, keepalive }));
-
-export const uploadTracker = (file, onProgress) =>
-  meRequest(() => uploadFile(`/api/uploads?name=${encodeURIComponent(file.name)}`, file, onProgress));
 
 export async function signOut() {
   await api('POST', '/api/logout');

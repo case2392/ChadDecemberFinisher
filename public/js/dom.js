@@ -1,4 +1,4 @@
-// Small DOM helpers. Everything people typed (names, goals, labels, file names) goes in
+// Small DOM helpers. Everything people typed (names, goals, labels) goes in
 // through these as text nodes or attributes, never as markup.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

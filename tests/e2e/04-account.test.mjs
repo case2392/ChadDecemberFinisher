@@ -9,7 +9,8 @@ import {
   resetChallenge,
 } from './helpers.mjs';
 
-const NOW = at('2026-12-10', '09:00');
+const TODAY = '2026-12-10';
+const NOW = at(TODAY, '09:00');
 const person = { name: 'Pat Pinner', email: 'pat.pinner@example.com', pin: '2468', newPin: '13579' };
 
 let browser;
@@ -249,18 +250,28 @@ describe('My December and the keyboard', () => {
   const MISSED = '2026-12-07';
   let mine;
   let member;
+  let dailyIds;
   const focusIsOn = (locator) => locator.evaluate((node) => node === document.activeElement);
-  /** Credits tracker points and has the open page fetch everything again, as coming back online does. */
-  async function changeScoreAndRefresh(bonus) {
-    expectOk(await admin.patch(`/api/admin/users/${member.id}`, { bonus_points: bonus, bonus_note: 'Paper tracker' }));
+  /**
+   * Has the member log that many daily activities for today, as they would on another
+   * device, and the open page fetch everything again, as coming back online does.
+   * Resolves to the new score, once the page shows it.
+   */
+  async function changeScoreAndRefresh(dailyCount) {
+    const { user } = await logByApi(member, TODAY, dailyIds.slice(0, dailyCount), NOW);
     await mine.page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await mine.page.locator('.view-me .bonus-note', { hasText: `${bonus} pts` }).waitFor();
+    await mine.page.waitForFunction(
+      (score) => document.querySelector('.view-me .stats .is-key dd')?.textContent.trim() === score,
+      String(user.points),
+    );
+    return user.points;
   }
 
   before(async () => {
     member = await joinByApi({ name: 'Cleo Calendar', now: at(JOINED) });
     const { activities } = await fetchState(NOW);
-    await logByApi(member, LOGGED, idsByTier(activities).daily.slice(0, 2), at(LOGGED));
+    dailyIds = idsByTier(activities).daily;
+    await logByApi(member, LOGGED, dailyIds.slice(0, 2), at(LOGGED));
     mine = await openSite(browser, { now: NOW });
     await adoptSession(mine.context, member);
     await mine.goto('/#me');
@@ -297,15 +308,18 @@ describe('My December and the keyboard', () => {
 
   test('a refresh in the background takes focus from nothing on the page', async (t) => {
     const { page } = mine;
-    t.after(async () => expectOk(await admin.patch(`/api/admin/users/${member.id}`, { bonus_points: 0, bonus_note: '' })));
+    t.after(() => logByApi(member, TODAY, [], NOW));
     const controls = [
       page.getByRole('button', { name: 'Sign out' }),
       page.locator(`.view-me .cal [data-date="${LOGGED}"]`),
       page.getByRole('link', { name: 'Check in for today' }),
     ];
+    let score = (await fetchMe(mine.context)).user.points;
     for (const [index, control] of controls.entries()) {
       await control.focus();
-      await changeScoreAndRefresh(10 * (index + 1));
+      const changed = await changeScoreAndRefresh(index + 1);
+      assert.notEqual(changed, score, 'the refresh had a new score to draw');
+      score = changed;
       assert.equal(await focusIsOn(control), true, `focus is still on control ${index + 1} of ${controls.length}`);
     }
     mine.watch.assertClean();

@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { fill, h, icon } from './dom.js';
 import { characterCount, formatNumber, plural } from './format.js';
 import { getOverview, setOverview } from './store.js';
-import { TIERS, button, linkButton, pointsLabel, tierBadge, tierBadgeText, toast } from './ui.js';
+import { TIERS, button, pointsLabel, tierBadge, tierBadgeText, toast } from './ui.js';
 
 const MAX_POINTS = 100;
 const LABEL_LENGTH = { min: 2, max: 90 };
@@ -269,7 +269,7 @@ function confirmRow(activity, data) {
   const archiving = open.kind === 'archive';
   const without = data.activities.filter((entry) => entry.id !== activity.id);
   const question = archiving
-    ? "Archive this activity? It disappears from everyone's check-in list and from the trackers. "
+    ? "Archive this activity? It disappears from everyone's check-in list. "
       + (activity.times_logged > 0 ? `The ${plural(activity.times_logged, 'time')} it was logged keep their points. ` : '')
       + 'You can restore it later. '
     : "Delete this activity for good? It was never logged, so nobody's score changes. ";
@@ -437,11 +437,6 @@ export function render(data) {
     h('ul', { class: 'facts' },
       h('li', null, h('b', null, 'Changing points'), ' re-scores every check-in that includes the activity, so the leaderboard can move.'),
       h('li', null, h('b', null, 'Archiving'), ' hides an activity from the check-in list. Points already earned for it stay, and the maximum score drops.'),
-      h('li', null, h('b', null, 'Deleting'), ' is only possible while nobody has logged the activity. After that, archive it instead.'),
-      h('li', { class: 'facts-trackers' },
-        h('span', null, 'The downloadable ', h('b', null, 'PDF and Excel trackers'), ' follow this list automatically.'),
-        h('span', { class: 'facts-links' },
-          linkButton('Preview PDF', '/api/tracker.pdf', { iconName: 'download', class: 'btn-quiet', download: '' }),
-          linkButton('Preview Excel', '/api/tracker.xlsx', { iconName: 'download', class: 'btn-quiet', download: '' })))),
+      h('li', null, h('b', null, 'Deleting'), ' is only possible while nobody has logged the activity. After that, archive it instead.')),
     h('div', { class: 'tier-cols' }, TIERS.map((tier) => tierColumn(tier, data))));
 }

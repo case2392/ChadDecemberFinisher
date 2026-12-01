@@ -1,5 +1,5 @@
 // What everyone can see: the challenge state, the leaderboard with its ranks and
-// streaks, bonus points in the score, public profiles, the feed — and nothing private.
+// streaks, public profiles, the feed — and nothing private.
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -40,8 +40,6 @@ const challenge = useTestChallenge(async (admin) => {
 
 const DEC_10_EVENING = at('2026-12-10', '20:00');
 const standings = (state) => state.leaderboard.map((row) => [row.rank, row.name, row.points, row.days, row.streak, row.best_streak]);
-const setBonus = (person, points, note = '') =>
-  challenge.admin.patch(`/api/admin/users/${person.id}`, { bonus_points: points, bonus_note: note });
 
 describe('the leaderboard', () => {
   test('is ordered by score, then days, then name; equal score and days share a rank', async () => {
@@ -60,9 +58,27 @@ describe('the leaderboard', () => {
   test('each row has exactly the public fields', async () => {
     const [first] = (await getState(DEC_10_EVENING)).leaderboard;
     assert.deepEqual(first, {
-      rank: 1, id: people.Ann.id, name: people.Ann.name, goal: '', points: 9, bonus_points: 0, days: 3, streak: 3,
-      best_streak: 3, logged_today: true, joined_at: at('2026-12-05'),
+      rank: 1, id: people.Ann.id, name: people.Ann.name, goal: '', points: 9, days: 3, streak: 3, best_streak: 3,
+      logged_today: true, joined_at: at('2026-12-05'),
     });
+  });
+
+  test('level on score, the days logged decide, on the leaderboard and in the rank a profile shows', async (t) => {
+    // Six points like Ben, Cal and Dee, but from three days instead of two.
+    const steady = await joinParticipant({ label: 'Fay', now: at('2026-12-05') });
+    t.after(() => challenge.admin.delete(`/api/admin/users/${steady.id}`));
+    await logDays(steady, ['2026-12-08', '2026-12-09', '2026-12-10'], [act.dailyA.id]);
+
+    const state = await getState(DEC_10_EVENING);
+    assert.deepEqual(standings(state).map(([rank, name, points, days]) => [rank, name, points, days]), [
+      [1, people.Ann.name, 9, 3], [2, steady.name, 6, 3], [3, people.Ben.name, 6, 2], [3, people.Cal.name, 6, 2],
+      [3, people.Dee.name, 6, 2], [6, people.Eve.name, 0, 0],
+    ]);
+    assert.equal(expectOk(await steady.client.get('/api/me', { now: DEC_10_EVENING })).user.rank, 2);
+    for (const [person, rank] of [[steady, 2], [people.Ben, 3], [people.Eve, 6]]) {
+      const profile = expectOk(await new Client({ now: DEC_10_EVENING }).get(`/api/users/${person.id}`));
+      assert.equal(profile.user.rank, rank, person.name);
+    }
   });
 
   test('a streak survives until a whole day is missed, and the best streak is remembered', async () => {
@@ -105,62 +121,14 @@ describe('the leaderboard', () => {
   });
 });
 
-describe('bonus points', () => {
-  test('count towards the score and the rank everywhere, and are shown separately', async (t) => {
-    t.after(async () => {
-      expectOk(await setBonus(people.Eve, 0));
-      expectOk(await setBonus(people.Ben, 0));
-    });
-
-    // 7 bonus points put Eve, who logged nothing online, ahead of everyone on 6.
-    expectOk(await setBonus(people.Eve, 7, 'Paper tracker, counted by hand'));
-    let state = await getState(DEC_10_EVENING);
-    assert.deepEqual(standings(state).map(([rank, name, points]) => [rank, name, points]), [
-      [1, people.Ann.name, 9], [2, people.Eve.name, 7], [3, people.Ben.name, 6], [3, people.Cal.name, 6], [3, people.Dee.name, 6],
-    ]);
-    const eveRow = state.leaderboard.find((row) => row.id === people.Eve.id);
-    assert.deepEqual([eveRow.points, eveRow.bonus_points, eveRow.days], [7, 7, 0]);
-
-    const me = expectOk(await people.Eve.client.get('/api/me', { now: DEC_10_EVENING }));
-    assert.deepEqual(
-      [me.user.points, me.user.bonus_points, me.user.bonus_note, me.user.rank],
-      [7, 7, 'Paper tracker, counted by hand', 2],
-    );
-    const profile = expectOk(await new Client({ now: DEC_10_EVENING }).get(`/api/users/${people.Eve.id}`));
-    assert.deepEqual([profile.user.points, profile.user.bonus_points, profile.user.rank], [7, 7, 2]);
-    assert.equal('bonus_note' in profile.user, false);
-    assert.deepEqual(profile.days, {});
-
-    // Level on score, the days logged decide: Ann (3 days), Ben (2), Eve (none).
-    expectOk(await setBonus(people.Eve, 9));
-    expectOk(await setBonus(people.Ben, 3));
-    state = await getState(DEC_10_EVENING);
-    assert.deepEqual(standings(state).slice(0, 3).map(([rank, name, points, days]) => [rank, name, points, days]), [
-      [1, people.Ann.name, 9, 3], [2, people.Ben.name, 9, 2], [3, people.Eve.name, 9, 0],
-    ]);
-    // Bonus points are not activities and not a logged day.
-    assert.deepEqual(state.stats, { participants: 5, checkins_today: 2, total_activities: 18 });
-  });
-
-  test('stay when the participant logs online as well', async (t) => {
-    const mixed = await joinParticipant({ label: 'Mix', now: at('2026-12-10') });
-    t.after(() => challenge.admin.delete(`/api/admin/users/${mixed.id}`));
-    expectOk(await setBonus(mixed, 20));
-    const saved = expectOk(await mixed.client.put('/api/checkins/2026-12-10', { activities: [act.dailyA.id] }));
-    assert.deepEqual([saved.user.points, saved.user.bonus_points, saved.saved.points], [22, 20, 2]);
-    expectOk(await challenge.admin.post('/api/admin/recompute'));
-    assert.equal(expectOk(await mixed.client.get('/api/me')).user.points, 22);
-  });
-});
-
 describe('public profiles', () => {
   test('show the standing and the month, day by day', async () => {
     const profile = expectOk(await new Client({ now: DEC_10_EVENING }).get(`/api/users/${people.Dee.id}`));
     assert.deepEqual(profile, {
       ok: true,
       user: {
-        id: people.Dee.id, name: people.Dee.name, goal: '', points: 6, bonus_points: 0, days: 2, streak: 0, best_streak: 2,
-        rank: 2, joined_at: at('2026-12-05'),
+        id: people.Dee.id, name: people.Dee.name, goal: '', points: 6, days: 2, streak: 0, best_streak: 2, rank: 2,
+        joined_at: at('2026-12-05'),
       },
       days: {
         '2026-12-07': { points: 3, daily: 2, extras: 0 },
@@ -260,7 +228,6 @@ describe('phase and scoring', () => {
     const state = await getState();
     assert.deepEqual(Object.keys(state).sort(), [
       'activities', 'feed', 'leaderboard', 'ok', 'phase', 'scoring', 'server_time', 'session_hint', 'settings', 'stats',
-      'upload_limits',
     ]);
     assert.deepEqual(Object.keys(state.settings).sort(), [
       'announcement', 'checkin_open_time', 'end_date', 'eyebrow', 'grace_days', 'join_code_required', 'kickoff_time',
@@ -300,11 +267,9 @@ describe('phase and scoring', () => {
 });
 
 describe('privacy', () => {
-  test('public payloads carry no email, PIN material, bonus note or join code', async (t) => {
-    expectOk(await setBonus(people.Cal, 1, 'SECRET-NOTE'));
+  test('public payloads carry no email, PIN material or join code', async (t) => {
     expectOk(await challenge.admin.put('/api/admin/settings', { join_code: 'SECRET-CODE' }));
     t.after(async () => {
-      expectOk(await setBonus(people.Cal, 0));
       expectOk(await challenge.admin.put('/api/admin/settings', { join_code: EDITABLE_DEFAULTS.join_code }));
     });
 
@@ -316,10 +281,10 @@ describe('privacy', () => {
     for (const person of Object.values(people)) {
       assert.equal(text.toLowerCase().includes(person.email.toLowerCase()), false, 'an email leaked');
     }
-    assert.equal(/@example\.com|SECRET-NOTE|SECRET-CODE/i.test(text), false);
+    assert.equal(/@example\.com|SECRET-CODE/i.test(text), false);
     const privateKeys = [
-      'email', 'email_key', 'pin', 'pin_hash', 'pin_salt', 'bonus_note', 'join_code', 'locked', 'locked_until',
-      'last_active_at', 'admin_password_hash',
+      'email', 'email_key', 'pin', 'pin_hash', 'pin_salt', 'join_code', 'locked', 'locked_until', 'last_active_at',
+      'admin_password_hash',
     ];
     for (const key of privateKeys) assert.equal(text.includes(`"${key}"`), false, `${key} is in a public payload`);
   });

@@ -14,7 +14,7 @@ import {
 const TODAY = '2026-12-10';
 const TOMORROW = '2026-12-11';
 const NOW = at(TODAY, '20:00');
-const SECTIONS = ['overview', 'participants', 'trackers', 'activities', 'settings', 'danger'];
+const SECTIONS = ['overview', 'participants', 'activities', 'settings', 'danger'];
 // Enough people who have not logged today for the overview to fold its list away behind "Show all".
 const QUIET_NAMES = ['Abe Quiet', 'Cara Quiet', 'Dana Quiet', 'Eli Quiet', 'Finn Quiet', 'Gus Quiet', 'Hope Quiet', 'Ivo Quiet', 'June Quiet'];
 // WCAG 2.1: what a focus indicator (1.4.11) and text (1.4.3) need against their background.
@@ -334,13 +334,13 @@ describe('settings', () => {
     const { page } = panel;
     await enter('settings');
     // The server keeps an announcement on one line and single spaces between words.
-    await page.locator('#setting-announcement').fill('Team call tonight at 8 PM.\nBring your tracker.');
+    await page.locator('#setting-announcement').fill('Team call tonight at 8 PM.\nBring a friend.');
     await page.locator('#setting-tagline').fill('Join  anytime.  Finish   together.');
     assert.equal(await saveStatus(), '2 unsaved changes');
     await saveSettings();
 
     const { settings } = await overview();
-    assert.deepEqual([settings.announcement, settings.tagline], ['Team call tonight at 8 PM. Bring your tracker.', 'Join anytime. Finish together.']);
+    assert.deepEqual([settings.announcement, settings.tagline], ['Team call tonight at 8 PM. Bring a friend.', 'Join anytime. Finish together.']);
     assert.equal(await page.locator('#setting-announcement').inputValue(), settings.announcement);
     assert.equal(await page.locator('#setting-tagline').inputValue(), settings.tagline);
     assert.equal(await saveStatus(), 'No unsaved changes');
@@ -412,29 +412,30 @@ describe('participants', () => {
   test('closing "Edit participant" with Escape asks before dropping what was typed', async () => {
     const { page } = panel;
     await enter('participants');
-    const open = userRow(people.Ada.id).getByRole('button', { name: 'Edit details and tracker points for Ada Member' });
+    const open = userRow(people.Ada.id).getByRole('button', { name: 'Edit details for Ada Member' });
+    const typed = { name: 'Ada Lovelace', goal: 'Read every evening' };
 
     // Nothing typed: Escape simply closes.
     await open.click();
-    await page.locator('#edit-bonus-points').waitFor();
+    await page.locator('#edit-name').waitFor();
     await page.keyboard.press('Escape');
     await noDialogLeft();
 
     await open.click();
-    await page.locator('#edit-bonus-points').fill('250');
-    await page.locator('#edit-bonus-note').fill('Paper tracker, counted by hand');
+    await page.locator('#edit-name').fill(typed.name);
+    await page.locator('#edit-goal').fill(typed.goal);
     await page.keyboard.press('Escape');
     await dialog().getByRole('heading', { name: 'Discard your changes?' }).waitFor();
     await dialog().getByRole('button', { name: 'Keep editing' }).click();
-    assert.equal(await page.locator('#edit-bonus-points').inputValue(), '250');
-    assert.equal(await page.locator('#edit-bonus-note').inputValue(), 'Paper tracker, counted by hand');
+    assert.equal(await page.locator('#edit-name').inputValue(), typed.name);
+    assert.equal(await page.locator('#edit-goal').inputValue(), typed.goal);
 
     await dialog().getByRole('button', { name: 'Close' }).click();
     await dialog().getByRole('button', { name: 'Discard changes' }).click();
     await noDialogLeft();
     await focusLandsOn(`participant-${people.Ada.id}-edit`);
     const ada = (await overview()).users.find((user) => user.id === people.Ada.id);
-    assert.deepEqual([ada.bonus_points, ada.bonus_note], [0, '']);
+    assert.deepEqual([ada.name, ada.goal], ['Ada Member', '']);
     panel.watch.assertClean();
   });
 

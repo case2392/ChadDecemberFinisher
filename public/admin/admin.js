@@ -12,9 +12,8 @@ import * as danger from './js/danger.js';
 import * as overview from './js/overview.js';
 import * as participants from './js/participants.js';
 import * as settings from './js/settings.js';
-import * as trackers from './js/trackers.js';
 
-const VIEWS = { overview, participants, trackers, activities, settings, danger };
+const VIEWS = { overview, participants, activities, settings, danger };
 const DEFAULT_VIEW = 'overview';
 
 const byId = (id) => document.getElementById(id);
@@ -49,11 +48,10 @@ function showCurrentView() {
   showTitle();
 }
 
-function renderMasthead({ settings: challenge, users, uploads }) {
+function renderMasthead({ settings: challenge, users }) {
   byId('brand-title').textContent = challenge.title;
   byId('brand-subtitle').textContent = challenge.subtitle;
   byId('count-participants').textContent = users.length;
-  byId('count-trackers').textContent = uploads.length;
 }
 
 function enterApp() {

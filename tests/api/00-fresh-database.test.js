@@ -13,7 +13,6 @@ import { EDITABLE_DEFAULTS, adminClient, expectOk, getState } from './helpers.js
 const firstStates = await Promise.all(Array.from({ length: 12 }, () => getState()));
 const overview = expectOk(await (await adminClient()).get('/api/admin/overview'));
 const untouched = overview.users.length === 0
-  && overview.uploads.length === 0
   && overview.admin_password_source === 'environment'
   && overview.activities.length === DEFAULT_ACTIVITIES.length;
 const options = { skip: untouched ? false : 'this database has been used; a fresh one is needed' };
@@ -44,7 +43,6 @@ test('a new database has nobody in it and no organizer password of its own', opt
   assert.deepEqual(state.feed, []);
   assert.deepEqual(state.stats, { participants: 0, checkins_today: 0, total_activities: 0 });
   assert.equal(overview.admin_password_source, 'environment');
-  assert.deepEqual(overview.storage.upload_bytes, 0);
 });
 
 test('first requests that arrive together all succeed, and the defaults are seeded exactly once', options, () => {

@@ -14,12 +14,14 @@ for whoever runs and maintains the site.
 
 One Cloudflare Worker and one D1 (SQLite) database, nothing else. The Worker
 (`src/`, plain JavaScript modules, no framework, no runtime dependencies) answers the
-JSON API under `/api/`, generates the blank PDF and Excel trackers, and serves the
-site's own pages. The two front ends are hand-written HTML, CSS and JavaScript modules
-with no build tooling: the participant app in `public/` and the organizer panel in
-`public/admin/`. Check-ins, accounts, settings, the activity list and even the uploaded
-tracker files live in D1. Everything time-dependent ("today", the kickoff, when
-check-ins open) is decided on the server in the challenge's timezone.
+JSON API under `/api/` and serves the site's own pages. The two front ends are
+hand-written HTML, CSS and JavaScript modules with no build tooling: the participant
+app in `public/` and the organizer panel in `public/admin/`. Check-ins, accounts,
+settings and the activity list live in D1. Everything time-dependent ("today", the
+kickoff, when check-ins open) is decided on the server in the challenge's timezone.
+
+People take part on the website only: they sign in and tick what they did. A score is
+the sum of those check-ins and nothing else.
 
 The pages are not uploaded as Workers Static Assets. Before every `wrangler dev` and
 `wrangler deploy`, wrangler runs `scripts/build-static.mjs`, which packs everything
@@ -32,7 +34,7 @@ script upload does. The price is small: only the file types listed in
 served, and `public/` has to stay under 2 MB.
 
 ```
-src/            the Worker: routes, auth, scoring, dates, trackers, uploads
+src/            the Worker: routes, auth, scoring, dates
 src/defaults.js the settings and activity list a brand-new database starts with
 public/         participant app (index.html, app.js, js/, styles.css) and shared tokens.css
 public/admin/   organizer panel
@@ -81,8 +83,8 @@ to use it; the automated tests set it themselves.
 
 ```
 npm test             # unit tests, then the API tests
-npm run test:unit    # pure logic and checks on the files in public/ (about 2 seconds)
-npm run test:api     # the HTTP API against a real local server (about 30 seconds)
+npm run test:unit    # pure logic and checks on the files in public/ (about a second)
+npm run test:api     # the HTTP API against real local servers (about 20 seconds)
 npm run test:e2e     # both front ends in a real browser (about 1.5 minutes)
 ```
 
@@ -90,6 +92,12 @@ The API and end-to-end runners start their own throwaway `wrangler dev` on a fre
 with an empty database in a temp directory, and remove both again however the run ends.
 They never touch `.wrangler/` or anything on Cloudflare. Extra arguments are passed to
 `node --test`, for example `npm run test:api -- --test-name-pattern="lockout"`.
+
+The API runner starts a second server as well, on a database that already has the
+shape of the live one before the Worker first touches it (see "Where the data lives"
+below), and `tests/api/legacy-database.test.js` repeats the main flows there. Watch
+that file before deploying any change to a query or to the schema: the live database
+is not the one a fresh checkout creates.
 
 The end-to-end tests drive Chromium through the Playwright library. It is deliberately
 not a dependency of this project; install it once on the machine that runs them:
@@ -174,8 +182,7 @@ migration either.
    wanted. Without a join code anybody who has the address can sign up.
 3. **Activities**: check the list, the order and the points. The maximum score with its
    working is at the top.
-4. On the Activities page, download the PDF and Excel trackers once and look at them.
-5. Join as a participant on the public site, check in once check-ins are open, then
+4. Join as a participant on the public site, check in once check-ins are open, then
    remove the test data with **Danger zone → Reset participants**.
 
 ## Running it during the month
@@ -209,8 +216,7 @@ Everything below is in the organizer panel.
 - **Sign-ups are refused as full, or strangers are signing up.** Settings → "Most
   participants allowed" (up to 2000) lets people in again at once. A join code
   (Settings → "Join code", sent out with the link) keeps out everyone who was not given
-  it. Unwanted accounts are removed one at a time under Participants; their uploaded
-  files go with them.
+  it. Unwanted accounts are removed one at a time under Participants.
 - **A check-in is wrong or missing.** Participants → their row → Check-ins. Pick the
   day on the calendar (any challenge day up to today), tick what they did, and press
   "Save this day". A weekly activity counts once per challenge week and a monthly one
@@ -219,10 +225,6 @@ Everything below is in the organizer panel.
   day themselves while you have it open, your save is held back ("Not saved") and the
   day is shown as they logged it; tick your change again and save. Participants can fix
   today and yesterday themselves (Settings → "Days people can go back").
-- **Someone tracked on paper or in Excel.** Their file appears under Uploaded trackers.
-  Download it, read the total, choose "Credit points" and type that total, with a note
-  if you like. It is added to whatever they logged online and shows on the leaderboard
-  as "includes N pts from an uploaded tracker".
 - **Exports.** Overview → "Download the numbers": the leaderboard, every logged
   activity, and a day-by-day grid, as CSV files that open in Excel.
 - **Telling everyone something.** Settings → Announcement puts a banner on the public
@@ -233,8 +235,7 @@ Everything below is in the organizer panel.
   points already earned for it, also for people who go on ticking other things on the
   same day. Nobody can newly log it, and a participant can no longer take it off a day
   themselves; you can, under Participants → Check-ins. Changing points re-scores every
-  check-in that includes the activity. The downloadable trackers follow the list
-  automatically.
+  check-in that includes the activity.
 - **Leave the first day and the timezone alone once people have logged.** Weeks are
   counted from the first day. Moving it by anything other than a multiple of 7 days
   puts days into different weeks, and a weekly activity that then sits twice in one
@@ -254,13 +255,15 @@ close for participants, while the organizer can still correct any day.
 ## Where the data lives, and backing it up
 
 All data is in the D1 database `december-finisher` (its id is in `wrangler.jsonc`):
-settings, activities, participants (with PIN hashes, never PINs), check-ins, sessions
-and the uploaded tracker files, which are stored in the database in 256 KB pieces.
-Uploads are limited to 5 MB per file, five files per person and 300 MB in total.
+settings, activities, participants (with PIN hashes, never PINs), check-ins and
+sessions.
 
-The space for uploads is shared: one network address may send 60 files an hour, which is
-enough to fill it. If people are told "The space for uploaded files is full", delete
-junk files under Uploaded trackers, or remove the accounts that hold them.
+The live database was created by an earlier version of the site and keeps what that
+version made and nothing uses any more: two tables, `uploads` and `upload_chunks`, and
+two columns of `users`, `bonus_points` and `bonus_note`. They are never read or
+written and are left alone on purpose, because nothing here migrates a database; they
+also appear in a full copy (below). A brand-new database does not get them. There is
+no need to drop them by hand, and the middle of a challenge is the wrong time to try.
 
 Change settings through the panel only. A value typed straight into the `settings`
 table is not checked, and a wrong one (a misspelt timezone, say) makes every page fail
@@ -292,34 +295,26 @@ npx wrangler d1 export december-finisher --remote --output=backup.sql
 Without `--remote` the command exports the local development database instead.
 wrangler asks for confirmation first, because the database cannot answer queries while
 the export runs: the site is down for that long, so take copies outside the evening
-check-in hours. The file contains everything, uploaded files included, so it can be
-large. The three CSV exports in the panel are a lighter record of the standings and are
-worth downloading before either reset in the Danger zone.
+check-in hours. The file contains everything. The three CSV exports in the panel are a
+lighter record of the standings and are worth downloading before either reset in the
+Danger zone.
 
-**The copy cannot simply be loaded back.** Once anyone has uploaded a tracker, each
-256 KB piece of a file is one SQL statement of about 520 KB, D1 refuses statements over
-100 KB ("statement too long"), and then nothing at all is loaded. Nor can it be loaded
-into the live database, which already has the tables ("table settings already exists").
-To rebuild the site from a copy:
+**The copy cannot be loaded into the live database**, which already has the tables
+("table settings already exists"). To rebuild the site from a copy:
 
-1. Download the uploaded trackers that matter from the panel while it still works; the
-   files themselves are not restored. Then take them out of the copy:
-   ```
-   grep -v -e '^INSERT INTO "upload_chunks"' -e '^INSERT INTO "uploads"' backup.sql > backup-without-files.sql
-   ```
-2. Create a new, empty database, and put its name and the id that is printed into
+1. Create a new, empty database, and put its name and the id that is printed into
    `wrangler.jsonc` (`database_name`, `database_id`):
    ```
    npx wrangler d1 create december-finisher-restored
    ```
-3. Load the copy into it, then deploy so the site uses it:
+2. Load the copy into it, then deploy so the site uses it:
    ```
-   npx wrangler d1 execute december-finisher-restored --remote --file=backup-without-files.sql
+   npx wrangler d1 execute december-finisher-restored --remote --file=backup.sql
    npx wrangler deploy
    ```
 
-Step 1 and the loading in step 3 have been tried against a local database only. Go
-through all of it once with a scratch database before you have to rely on it.
+The loading in step 2 has been tried against a local database only. Go through all of
+it once with a scratch database before you have to rely on it.
 
 ## Limits worth knowing
 
@@ -330,19 +325,14 @@ ones this site cannot reach, without any change to the code. If the team is larg
 about 200 people, switch before the launch.
 
 **For each request: about 10 ms of CPU.** Ordinary requests stay well inside it. In
-local measurements two things do not:
+local measurements one thing does not: the "every logged activity" export once more
+than about 5,000 activities have been logged, which is around day 3 for 200 people,
+day 11 for 50, day 23 for 24. The leaderboard and day-by-day exports stay small all
+month.
 
-- An uploaded file of more than about 2 MB, which is an ordinary phone photo of a paper
-  tracker, and downloading it again: roughly 7 to 8 ms at 2 MB, 12 ms at 3 MB and 19 ms
-  at 5 MB, before the database's own share.
-- The "every logged activity" export once more than about 5,000 activities have been
-  logged: around day 3 for 200 people, day 11 for 50, day 23 for 24. The leaderboard and
-  day-by-day exports stay small all month.
-
-Cloudflare is known to tolerate some overshoot, and whether it refuses these requests
-has not been tried on the live site. To find out, upload a real 4–5 MB photo once and
-download it from the panel. A refusal would be Cloudflare's own "Error 1102" answer in
-place of the saved upload or the file.
+Cloudflare is known to tolerate some overshoot, and whether it refuses that export has
+not been tried on the live site. A refusal would be Cloudflare's own "Error 1102"
+answer in place of the file.
 
 **For each day, for the whole account:** 100,000 requests to the Worker, 5 million
 database rows read and 100,000 rows written. They start again at 00:00 UTC, which is
@@ -383,5 +373,3 @@ Also:
   This could only be tried in Chrome. Join once on a real iPhone before sharing the
   link: if Safari still fills in a suggestion, the PIN box will show fewer than four
   digits and the form will ask for a PIN again; type one by hand.
-- The Excel tracker has been checked in LibreOffice and against the file format, not in
-  Microsoft Excel itself. Open it once in Excel before sharing it widely.
