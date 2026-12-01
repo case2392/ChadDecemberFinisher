@@ -65,5 +65,8 @@ process.exitCode = await runWithTeardown(async (track) => {
     startDevServer({ adminPassword: '', track }),
   ]);
   const env = { BASE_URL: site.baseUrl, UNCONFIGURED_URL: unconfigured.baseUrl, ADMIN_PASSWORD, NODE_PATH: nodePath };
-  return () => startTestRun(TEST_GLOB, env, process.argv.slice(2));
+  // --test-force-exit: when a name pattern leaves a file without any test to run, Node
+  // runs that file's `after` hook without waiting for its `before` hook, so the browser
+  // the hook is still launching is never closed and the file would never end.
+  return () => startTestRun(TEST_GLOB, env, ['--test-force-exit', ...process.argv.slice(2)]);
 });

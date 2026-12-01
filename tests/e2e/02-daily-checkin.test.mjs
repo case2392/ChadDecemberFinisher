@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  BASE_URL, adoptSession, at, fetchMe, fetchState, idsByTier, joinByApi, launchBrowser, openSite, resetChallenge,
-  tickedOnScreen, waitUntilSaved,
+  BASE_URL, adoptSession, at, expectOk, fetchMe, fetchState, hasNoSidewaysScroll, idsByTier, joinByApi, launchBrowser,
+  openSite, resetChallenge, tickedOnScreen, waitUntilSaved,
 } from './helpers.mjs';
 
 const DAY_ONE = '2026-12-01';
@@ -15,11 +15,12 @@ const DAY_TWO = '2026-12-02';
 const DAY_ONE_EVENING = at(DAY_ONE, '18:00');
 
 let browser;
+let admin;
 let state;
 let ids;
 
 before(async () => {
-  await resetChallenge();
+  admin = await resetChallenge();
   state = await fetchState(DAY_ONE_EVENING);
   ids = idsByTier(state.activities);
   browser = await launchBrowser();
@@ -34,9 +35,9 @@ const pointsOf = (activityIds) => state.activities
 const row = (page, id) => page.locator(`.view-today button.act[data-id="${id}"]`);
 const labelOf = (id) => state.activities.find((activity) => activity.id === id).label;
 
-async function signedInSite(name, now) {
+async function signedInSite(name, now, viewport) {
   const person = await joinByApi({ name, now });
-  const site = await openSite(browser, { now });
+  const site = await openSite(browser, { now, viewport });
   await adoptSession(site.context, person);
   return { ...site, person };
 }
@@ -154,6 +155,8 @@ describe('fast fingers and bad connections', () => {
     const retry = page.locator('.save-slot .saved.is-error');
     await retry.waitFor();
     assert.equal(await retry.getAttribute('aria-label'), "Couldn't save — retry");
+    const retryBox = await retry.boundingBox();
+    assert.equal(Math.min(retryBox.width, retryBox.height) >= 44, true, `Retry is a full-size target: ${retryBox.width}×${retryBox.height}`);
     await page.locator('.toast.is-error').getByRole('button', { name: 'Retry' }).waitFor();
     assert.deepEqual((await fetchMe(site.context)).checkins[DAY_ONE].activities, [ids.daily[0]], 'nothing new reached the server');
 
@@ -177,6 +180,47 @@ describe('fast fingers and bad connections', () => {
     assert.deepEqual(await tickedOnScreen(page), wanted);
     assert.equal(await page.locator('.toast.is-error').count(), 0, 'the notice goes away once it is saved');
     assert.equal(await leaving(), false);
+    site.watch.assertClean();
+    await site.context.close();
+  });
+
+  test("an answer that is not the API's own (a rate-limit or challenge page in front of it) is a failed save, not a refusal", async () => {
+    const site = await signedInSite('Paige Proxied', DAY_ONE_EVENING);
+    const { page } = site;
+    const savePath = `/api/checkins/${DAY_ONE}`;
+    await site.goto('/#today');
+
+    const answers = [
+      { status: 429, contentType: 'text/html', body: '<html><title>Error 1027</title><p>Too many requests</p></html>' },
+      { status: 403, contentType: 'text/html', body: '<html><p>Checking your browser before you continue</p></html>' },
+      { status: 200, contentType: 'text/html', body: '<html><p>Welcome to the hotel Wi-Fi. Accept the terms to continue.</p></html>' },
+      {
+        status: 429,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: false, error: { code: 'rate_limited', message: 'Too many requests. Please wait a moment and try again.' } }),
+      },
+    ];
+    const wanted = [];
+    for (const [index, answer] of answers.entries()) {
+      const label = `${answer.status} ${answer.contentType}`;
+      if (answer.status >= 400) site.watch.expectFailure({ status: answer.status, method: 'PUT', path: savePath });
+      await page.route(`**${savePath}`, (route) => route.fulfill(answer));
+      wanted.push(ids.daily[index]);
+      await row(page, ids.daily[index]).click();
+
+      const retry = page.locator('.save-slot .saved.is-error');
+      await retry.waitFor();
+      await page.locator('.toast.is-error', { hasText: 'Your ticks are still here' }).getByRole('button', { name: 'Retry' }).waitFor();
+      assert.deepEqual(await tickedOnScreen(page), ascending(wanted), `${label}: the tick stays`);
+      assert.deepEqual((await fetchMe(site.context)).checkins[DAY_ONE]?.activities ?? [], ascending(wanted.slice(0, -1)), `${label}: nothing new was saved`);
+
+      // The way is clear again. Retry is pressed, unless an automatic retry got there first.
+      await page.unroute(`**${savePath}`);
+      await retry.click({ timeout: 2000 }).catch(() => {});
+      await waitUntilSaved(page);
+      assert.deepEqual((await fetchMe(site.context)).checkins[DAY_ONE].activities, ascending(wanted), `${label}: saved once the API answers`);
+      assert.equal(await page.locator('.toast.is-error').count(), 0);
+    }
     site.watch.assertClean();
     await site.context.close();
   });
@@ -255,6 +299,13 @@ describe('the next day', () => {
     const me = await fetchMe(site.context);
     assert.deepEqual(me.checkins[DAY_ONE].activities, edited);
     assert.equal(me.user.points, pointsOf(edited) + pointsOf([ids.daily[3]]));
+
+    // Switching with the keyboard redraws the view; focus stays on the day that was chosen.
+    const today = page.locator('.today-bar .seg').getByRole('button', { name: 'Today' });
+    await today.focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await tickedOnScreen(page), [ids.daily[3]]);
+    assert.equal(await today.evaluate((button) => button === document.activeElement && button.getAttribute('aria-pressed') === 'true'), true);
     site.watch.assertClean();
   });
 
@@ -285,5 +336,65 @@ describe('the next day', () => {
     assert.equal(refused.status(), 403);
     assert.equal((await refused.json()).error.code, 'closed');
     site.watch.assertClean();
+  });
+});
+
+describe('on a small phone, the morning after', () => {
+  const dayTwoNoon = at(DAY_TWO, '12:00');
+  /** True when the whole switcher is on screen: nothing of it has to be scrolled to, and its last button ends inside it. */
+  const switcherIsWhole = (page) => page.locator('.today-bar .seg').evaluate((seg) => {
+    const lastButton = seg.lastElementChild.getBoundingClientRect();
+    return seg.scrollWidth <= seg.clientWidth && lastButton.right <= seg.getBoundingClientRect().right + 0.5;
+  });
+
+  for (const width of [320, 360, 375, 412]) {
+    test(`at ${width} px "Yesterday" is never cut off, whatever the save indicator says`, async () => {
+      const site = await signedInSite(`Nell Narrow ${width}`, dayTwoNoon, { width, height: 700 });
+      const { page } = site;
+      await site.goto('/#today');
+      await page.locator('.view-today.is-checkin').waitFor();
+      assert.deepEqual((await page.locator('.today-bar .seg button').allInnerTexts()).map(flat), ['today', 'yesterday']);
+      assert.equal(await switcherIsWhole(page), true, 'with nothing logged yet');
+      // Only a phone with the room for it says so beside the switcher; the ring says it on every phone.
+      assert.equal(await page.locator('.save-slot .saved.is-idle').isVisible(), width >= 412);
+      assert.equal(await page.locator('.ring').getAttribute('aria-label'), `0 of ${state.scoring.daily_count} daily activities done`);
+
+      await row(page, ids.daily[0]).click();
+      assert.equal(await switcherIsWhole(page), true, 'while saving');
+      await waitUntilSaved(page);
+      assert.equal(await page.locator('.save-slot .saved').isVisible(), true, '"Saved" has room at every width');
+      assert.equal(await switcherIsWhole(page), true, 'once saved');
+      assert.equal(await hasNoSidewaysScroll(page), true);
+      site.watch.assertClean();
+      await site.context.close();
+    });
+  }
+});
+
+describe('a tier whose activities are worth different amounts', () => {
+  test('every row says what it is worth, to a screen reader as well', async (t) => {
+    const [first, second] = ids.daily.map((id) => state.activities.find((activity) => activity.id === id));
+    const raised = first.points + 1;
+    t.after(async () => expectOk(await admin.patch(`/api/admin/activities/${first.id}`, { points: first.points })));
+    expectOk(await admin.patch(`/api/admin/activities/${first.id}`, { points: raised }));
+
+    const site = await signedInSite('Mia Mixed', DAY_ONE_EVENING);
+    const { page } = site;
+    await site.goto('/#today');
+    assert.match(flat(await page.locator('.tier-daily .tier-rule').innerText()), new RegExp(`${first.points}–${raised} pts each$`));
+
+    const points = (count) => `${count} ${count === 1 ? 'point' : 'points'}`;
+    const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // The accessible name is what a screen reader says for the row.
+    const named = (activity, worth) => page.getByRole('button', { name: new RegExp(`^${literal(activity.label)}\\s*, ${points(worth)}$`) });
+    assert.equal(await named(first, raised).count(), 1);
+    assert.equal(await named(second, second.points).count(), 1);
+    assert.equal(flat(await row(page, first.id).locator('.act-pts').innerText()), `+${raised}`, 'and shows it');
+
+    // Where the heading already gives the one value, the names stay short.
+    const weekly = state.activities.find((activity) => activity.id === ids.weekly[0]);
+    assert.equal(await page.getByRole('button', { name: weekly.label, exact: true }).count(), 1);
+    site.watch.assertClean();
+    await site.context.close();
   });
 });

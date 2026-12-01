@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  BASE_URL, DESKTOP, adoptSession, at, fetchMe, fetchState, idsByTier, joinByApi, launchBrowser, logByApi, openSite,
-  readTicker, resetChallenge, signInAsOrganizer, waitUntilSaved,
+  BASE_URL, DESKTOP, adoptSession, at, expectOk, fetchMe, fetchState, idsByTier, joinByApi, launchBrowser, logByApi,
+  openSite, readTicker, resetChallenge, signInAsOrganizer, waitUntilSaved,
 } from './helpers.mjs';
 
 const LAST_DAY = '2026-12-31';
@@ -14,6 +14,7 @@ const GRACE_DAY = at('2027-01-01', '10:00');
 const CLOSED = at('2027-01-02', '10:00');
 
 let browser;
+let admin;
 let ids;
 let state;
 const people = {};
@@ -21,7 +22,7 @@ const people = {};
 const flat = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 before(async () => {
-  await resetChallenge();
+  admin = await resetChallenge();
   state = await fetchState(at('2026-12-30'));
   ids = idsByTier(state.activities);
   people.Fin = await joinByApi({ name: 'Fin Finisher', now: at('2026-12-01', '09:00') });
@@ -65,6 +66,32 @@ describe('the day after the last day', () => {
     const me = await fetchMe(site.context);
     assert.equal(me.checkins[LAST_DAY].activities.length, 4);
     assert.deepEqual([me.user.days, me.user.streak], [3, 3]);
+    site.watch.assertClean();
+    await site.context.close();
+  });
+});
+
+describe('the day after the last day, when people may go back three days', () => {
+  test('the check-in says until when each day can really still be logged', async (t) => {
+    t.after(async () => expectOk(await admin.put('/api/admin/settings', { grace_days: 1 })));
+    expectOk(await admin.put('/api/admin/settings', { grace_days: 3 }));
+    const { phase } = await fetchState(GRACE_DAY);
+    assert.deepEqual(phase.editable_dates, ['2026-12-29', '2026-12-30', LAST_DAY]);
+
+    const site = await openSite(browser, { now: GRACE_DAY });
+    await adoptSession(site.context, people.Lee);
+    await site.goto('/#today');
+    const { page } = site;
+    await page.locator('.view-today.is-checkin').waitFor();
+    const notice = () => page.locator('.today-notice').innerText();
+
+    // The last day is shown first; it stays open for two more days after this one.
+    assert.match(await notice(), /The challenge has ended\. You can still log December 31 until the end of January 3\./);
+    await page.locator('.today-bar .seg').getByRole('button', { name: 'Dec 30' }).click();
+    assert.match(await notice(), /You can still log December 30 until the end of January 2\./);
+    // Only the earliest of them closes tonight.
+    await page.locator('.today-bar .seg').getByRole('button', { name: 'Dec 29' }).click();
+    assert.match(await notice(), /You can still log December 29 until the end of today\./);
     site.watch.assertClean();
     await site.context.close();
   });

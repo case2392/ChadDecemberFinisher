@@ -59,6 +59,20 @@ function readRows(page) {
   })));
 }
 
+// How tall the design draws the blocks of first, second and third place.
+const FIRST_PLACE_BLOCK = 98;
+const SECOND_PLACE_BLOCK = 80;
+const THIRD_PLACE_BLOCK = 66;
+
+/** How each podium place is drawn: its medal class, the rank on its badge and the height of its block. */
+function readPodiumLook(page) {
+  return page.locator('.podium .pod').evaluateAll((blocks) => blocks.map((block) => ({
+    medal: block.className,
+    rank: block.querySelector('.pod-avatar i').textContent,
+    height: Math.round(block.querySelector('.pod-block').getBoundingClientRect().height),
+  })));
+}
+
 describe('two participants', () => {
   let site;
 
@@ -193,6 +207,11 @@ describe('a fuller board', () => {
       name: block.querySelector('.pod-name').textContent,
       points: block.querySelector('.pod-block b').textContent,
     })));
+    assert.deepEqual(await readPodiumLook(page), [
+      { medal: 'pod pod-1', rank: '1', height: FIRST_PLACE_BLOCK },
+      { medal: 'pod pod-2', rank: '2', height: SECOND_PLACE_BLOCK },
+      { medal: 'pod pod-3', rank: '3', height: THIRD_PLACE_BLOCK },
+    ]);
     const rows = await readRows(page);
     const shown = [...podium, ...rows].map((entry) => [entry.id, Number(entry.rank), entry.name, Number(entry.points)]);
     assert.deepEqual(shown, leaderboard.map((entry) => [entry.id, entry.rank, entry.name, entry.points]));
@@ -248,6 +267,186 @@ describe('a fuller board', () => {
       const box = document.querySelector(`.board .rank[data-user-id="${id}"]`).getBoundingClientRect();
       return box.top >= 0 && box.bottom <= window.innerHeight;
     }, people.Ida.id);
+    site.watch.assertClean();
+    await site.context.close();
+  });
+});
+
+describe('the profile sheet, going back and the keyboard', () => {
+  let site;
+  const row = (person) => site.page.locator(`.board [data-user-id="${person.id}"]`);
+  const focusIsOn = (locator) => locator.evaluate((node) => node === document.activeElement);
+  /** Credits tracker points and has the open page fetch the board again, as coming back online does. */
+  async function changeScoreAndRefresh(person, bonus) {
+    expectOk(await admin.patch(`/api/admin/users/${person.id}`, { bonus_points: bonus, bonus_note: bonus ? 'Paper tracker' : '' }));
+    const { leaderboard } = await fetchState(EVENING);
+    const { points } = leaderboard.find((entry) => entry.id === person.id);
+    await site.page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await site.page.waitForFunction(([id, score]) => {
+      const figure = document.querySelector(`.board [data-user-id="${id}"]`)?.querySelector('.rank-pts, .pod-block b');
+      return figure?.textContent.trim() === String(score);
+    }, [person.id, points]);
+  }
+
+  before(async () => {
+    site = await openSite(browser, { now: EVENING });
+  });
+  after(() => site.context.close());
+
+  test('going back with a profile open closes the profile along with the view', async () => {
+    const { page } = site;
+    await site.goto('/#rules');
+    await page.locator('.tab[data-tab="board"]').click();
+    await row(people.Ava).click();
+    await page.locator('dialog.sheet[open] .cal').waitFor();
+
+    await page.goBack();
+    await page.locator('.view-rules').waitFor();
+    assert.equal(await page.locator('dialog.sheet[open]').count(), 0, 'no profile is left floating over Rules');
+    site.watch.assertClean();
+  });
+
+  test('a loaded profile has focus on its Close button, and the page behind it stays where it is', async () => {
+    const { page } = site;
+    await site.goto('/#board');
+    await row(people.Ida).scrollIntoViewIfNeeded();
+    await row(people.Ida).click();
+    const sheet = page.locator('dialog.sheet[open]');
+    await sheet.locator('.cal').waitFor();
+    assert.equal(await focusIsOn(sheet.getByRole('button', { name: 'Close' })), true);
+
+    // The dimmed strip above the sheet: a wheel or a finger dragged there scrolls nothing.
+    const sheetTop = (await sheet.boundingBox()).y;
+    assert.equal(sheetTop > 60, true, 'there is a dimmed strip above the sheet');
+    const scrolledTo = () => page.evaluate(() => window.scrollY);
+    const before = await scrolledTo();
+    assert.equal(before > 0, true, 'the page had been scrolled');
+    await page.mouse.move(195, 30);
+    await page.mouse.wheel(0, -300);
+    const touch = await site.context.newCDPSession(page);
+    const finger = (type, y) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 195, y }] });
+    await finger('touchStart', 8);
+    for (let y = 20; y < sheetTop - 8; y += 12) await finger('touchMove', y);
+    await finger('touchEnd');
+    await page.waitForTimeout(300);
+    assert.equal(await scrolledTo(), before);
+
+    await page.keyboard.press('Escape');
+    assert.equal(await focusIsOn(row(people.Ida)), true, 'closing hands focus back to the row');
+    site.watch.assertClean();
+  });
+
+  test('the dimmed backdrop does not depend on a custom property, which older phones cannot see there', async () => {
+    const { page } = site;
+    await site.goto('/#board');
+    await row(people.Ida).click();
+    await page.locator('dialog.sheet[open] .cal').waitFor();
+    const backdrop = await page.evaluate(() => {
+      const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule) => rule.selectorText?.includes('::backdrop'));
+      const probe = document.createElement('i');
+      probe.style.background = 'var(--scrim)';
+      document.body.append(probe);
+      const scrim = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return {
+        declared: rules.map((rule) => rule.style.background),
+        shown: getComputedStyle(document.querySelector('dialog.sheet'), '::backdrop').backgroundColor,
+        scrim,
+      };
+    });
+    assert.equal(backdrop.declared.length > 0, true);
+    assert.deepEqual(backdrop.declared.filter((value) => value.includes('var(')), []);
+    assert.equal(backdrop.shown, backdrop.scrim, 'and it is still the colour of the scrim token');
+    await page.keyboard.press('Escape');
+    site.watch.assertClean();
+  });
+
+  test('a refresh in the background takes focus from nobody', async (t) => {
+    const { page } = site;
+    t.after(async () => expectOk(await admin.patch(`/api/admin/users/${people.Ida.id}`, { bonus_points: 0, bonus_note: '' })));
+    await site.goto('/#board');
+
+    // A button of the hero.
+    const rules = page.locator('.hero .cta').getByRole('link', { name: 'Rules' });
+    await rules.focus();
+    await changeScoreAndRefresh(people.Ida, 1);
+    assert.equal(await focusIsOn(rules), true, 'the hero buttons are not redrawn for nothing');
+
+    // A row of the board, also when that row moves.
+    await row(people.Ida).focus();
+    await changeScoreAndRefresh(people.Ida, 2);
+    assert.equal(await focusIsOn(row(people.Ida)), true);
+
+    // A profile that is open across a refresh: closing it finds the person's row again.
+    await page.keyboard.press('Enter');
+    await page.locator('dialog.sheet[open] .cal').waitFor();
+    await changeScoreAndRefresh(people.Ida, 3);
+    await page.keyboard.press('Escape');
+    await page.locator('dialog.sheet:not([open])').waitFor({ state: 'attached' });
+    await page.waitForFunction((id) => document.activeElement?.dataset.userId === String(id), people.Ida.id);
+    site.watch.assertClean();
+  });
+
+  test('"Show more" in the feed hands focus to the first item it reveals', async () => {
+    const { page } = site;
+    await site.goto('/#board');
+    const items = page.locator('.feed .feed-item');
+    const shownAtFirst = await items.count();
+    const more = page.locator('.feed').getByRole('button', { name: /^Show \d+ more$/ });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await items.count() > shownAtFirst, true);
+    assert.equal(await focusIsOn(items.nth(shownAtFirst)), true);
+    site.watch.assertClean();
+  });
+});
+
+describe('people who are level at the top', () => {
+  // Yan and Zoe have logged exactly what Ben has: the same score over the same number of days.
+  before(async () => {
+    for (const name of ['Yan', 'Zoe']) {
+      people[name] = await joinByApi({ name: `${name} Board`, now: at('2026-12-07', '13:00') });
+      await logDays(people[name], ['2026-12-08', '2026-12-09'], ids.daily.slice(0, 5));
+    }
+  });
+
+  test('share the first-place medal and stand on blocks of the same height', async () => {
+    const site = await openSite(browser, { now: EVENING });
+    await site.goto('/');
+    const { leaderboard } = await fetchState(EVENING);
+    assert.deepEqual(leaderboard.slice(0, 4).map((entry) => [entry.rank, entry.name]), [
+      [1, 'Ben Board'], [1, 'Yan Board'], [1, 'Zoe Board'], [4, 'Ava Board'],
+    ]);
+
+    const first = { medal: 'pod pod-1', rank: '1', height: FIRST_PLACE_BLOCK };
+    assert.deepEqual(await readPodiumLook(site.page), [first, first, first]);
+    assert.deepEqual((await readRows(site.page)).slice(0, 1).map((entry) => [entry.rank, entry.name]), [['4', 'Ava Board']]);
+    assert.equal(await hasNoSidewaysScroll(site.page), true);
+    site.watch.assertClean();
+    await site.context.close();
+  });
+
+  test('on a small phone their three-digit scores still fit inside the blocks at the sides', async (t) => {
+    const level = [people.Ben, people.Yan, people.Zoe];
+    const credit = async (bonus) => {
+      for (const person of level) expectOk(await admin.patch(`/api/admin/users/${person.id}`, { bonus_points: bonus, bonus_note: '' }));
+    };
+    t.after(() => credit(0));
+    await credit(135);
+
+    const site = await openSite(browser, { now: EVENING, viewport: { width: 320, height: 640 } });
+    await site.goto('/');
+    const blocks = await site.page.locator('.podium .pod-block').evaluateAll((nodes) => nodes.map((block) => {
+      const numerals = document.createRange();
+      numerals.selectNodeContents(block.querySelector('b'));
+      return { score: block.querySelector('b').textContent, room: block.clientWidth - numerals.getBoundingClientRect().width };
+    }));
+    assert.equal(blocks.length, 3);
+    for (const { score, room } of blocks) {
+      assert.equal(score.length, 3, `a three-digit score: ${score}`);
+      assert.equal(room >= 8, true, `"${score}" has ${room.toFixed(1)} px to spare in its block`);
+    }
+    assert.deepEqual((await readPodiumLook(site.page)).map((place) => place.medal), ['pod pod-1', 'pod pod-1', 'pod pod-1']);
     site.watch.assertClean();
     await site.context.close();
   });

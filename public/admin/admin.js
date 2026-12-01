@@ -5,7 +5,7 @@ import { api, setSessionEndedHandler } from './js/api.js';
 import { closeAllDialogs, confirmAction } from './js/dialog.js';
 import { fill, h, icon } from './js/dom.js';
 import { hideGate, initGate, showGate } from './js/gate.js';
-import { clearOverview, getOverview, loadOverview, subscribe } from './js/store.js';
+import { clearOverview, getOverview, loadOverview, overviewIsStale, subscribe } from './js/store.js';
 import { busyWhile, toast } from './js/ui.js';
 import * as activities from './js/activities.js';
 import * as danger from './js/danger.js';
@@ -16,13 +16,11 @@ import * as trackers from './js/trackers.js';
 
 const VIEWS = { overview, participants, trackers, activities, settings, danger };
 const DEFAULT_VIEW = 'overview';
-const STALE_AFTER_MS = 30_000;
 
 const byId = (id) => document.getElementById(id);
 // The title the page comes with, which is right for the gate.
 const GATE_TITLE = document.title;
 let signedIn = false;
-let loadedAt = 0;
 
 function currentView() {
   const name = location.hash.slice(1);
@@ -150,7 +148,7 @@ async function refreshNow() {
  */
 function refreshIfStale() {
   if (!signedIn || document.visibilityState !== 'visible') return;
-  if (performance.now() - loadedAt < STALE_AFTER_MS || document.querySelector('dialog[open]')) return;
+  if (!overviewIsStale() || document.querySelector('dialog[open]')) return;
   loadOverview().catch(() => {});
 }
 
@@ -166,7 +164,6 @@ function renderKeepingFocus(data) {
 }
 
 subscribe((data) => {
-  loadedAt = performance.now();
   if (!signedIn) return;
   renderMasthead(data);
   renderKeepingFocus(data);

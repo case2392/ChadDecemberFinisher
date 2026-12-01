@@ -83,7 +83,7 @@ to use it; the automated tests set it themselves.
 npm test             # unit tests, then the API tests
 npm run test:unit    # pure logic and checks on the files in public/ (about 2 seconds)
 npm run test:api     # the HTTP API against a real local server (about 30 seconds)
-npm run test:e2e     # both front ends in a real browser (about 1 minute)
+npm run test:e2e     # both front ends in a real browser (about 1.5 minutes)
 ```
 
 The API and end-to-end runners start their own throwaway `wrangler dev` on a free port
@@ -187,8 +187,8 @@ Everything below is in the organizer panel.
   them. The old PIN stops working and they are signed out everywhere. Five wrong PINs
   lock an account for 15 minutes; the lock in their row unlocks it at once. A lock that
   keeps coming back means somebody keeps guessing that person's PIN: wrong PINs lock
-  the account whoever types them, and a new PIN does not stop the guessing. The person
-  stays signed in on the devices they already use.
+  the account whoever types them, and a new PIN does not stop the guessing. A lock only
+  stops new sign-ins: the person stays signed in on the devices they already use.
 - **The organizer password is lost.** Once a password has been saved from the panel,
   the `ADMIN_PASSWORD` secret is ignored, so setting the secret again changes nothing.
   Remove the saved password instead, with exactly this command:
@@ -200,21 +200,24 @@ Everything below is in the organizer panel.
   Then save a new password under Settings. Organizer sessions that are already signed
   in stay signed in. Keep the `WHERE` part exactly as it is: without it the command
   wipes every setting. (Tried against a local database only.)
-- **The panel answers "Too many attempts" to the right password.** Ten wrong organizer
-  passwords in 15 minutes from one network address block organizer sign-in from that
-  address until the 15 minutes are over. Wait, or sign in over mobile data. A session
-  that is already signed in is not affected and lasts 12 hours, so sign in before a
-  launch event rather than during it.
-- **Sign-ups are refused as full, or strangers are signing up.** Settings → "Maximum
-  participants" (up to 2000) lets people in again at once. A join code (Settings →
-  "Join code", sent out with the link) keeps out everyone who was not given it.
-  Unwanted accounts are removed one at a time under Participants; their uploaded files
-  go with them.
+- **The panel answers "Too many attempts" to the right password.** After ten organizer
+  sign-in attempts from one network address within 15 minutes, right or wrong, every
+  further one from that address is refused until those 15 minutes are over; the message
+  says how long that is. Wait, or sign in over mobile data. A session that is already
+  signed in is not affected and lasts 12 hours, so sign in before a launch event rather
+  than during it.
+- **Sign-ups are refused as full, or strangers are signing up.** Settings → "Most
+  participants allowed" (up to 2000) lets people in again at once. A join code
+  (Settings → "Join code", sent out with the link) keeps out everyone who was not given
+  it. Unwanted accounts are removed one at a time under Participants; their uploaded
+  files go with them.
 - **A check-in is wrong or missing.** Participants → their row → Check-ins. Pick the
   day on the calendar (any challenge day up to today), tick what they did, and press
   "Save this day". A weekly activity counts once per challenge week and a monthly one
   once in the challenge, wherever it is logged. While the challenge runs, the Overview
-  lists who has not logged today, with a "Log for them" button. Participants can fix
+  lists who has not logged today, with a "Log for them" button. If the person logs that
+  day themselves while you have it open, your save is held back ("Not saved") and the
+  day is shown as they logged it; tick your change again and save. Participants can fix
   today and yesterday themselves (Settings → "Days people can go back").
 - **Someone tracked on paper or in Excel.** Their file appears under Uploaded trackers.
   Download it, read the total, choose "Credit points" and type that total, with a note
@@ -337,9 +340,9 @@ local measurements two things do not:
   day-by-day exports stay small all month.
 
 Cloudflare is known to tolerate some overshoot, and whether it refuses these requests
-has not been tried on the live site. To find out, upload a real 4–5 MB photo once and download it
-from the panel. A refusal would be Cloudflare's own "Error 1102" answer in place of
-the saved upload or the file.
+has not been tried on the live site. To find out, upload a real 4–5 MB photo once and
+download it from the panel. A refusal would be Cloudflare's own "Error 1102" answer in
+place of the saved upload or the file.
 
 **For each day, for the whole account:** 100,000 requests to the Worker, 5 million
 database rows read and 100,000 rows written. They start again at 00:00 UTC, which is
@@ -362,15 +365,23 @@ database rows read and 100,000 rows written. They start again at 00:00 UTC, whic
 Running out has not been seen on this site. By the plan's terms, Cloudflare answers
 every request with an error page of its own once the requests are used up, and every
 action answers "Something went wrong on our side" once a database allowance is, until
-6:00 PM Central. The Cloudflare dashboard shows what has been used (the Worker's
-metrics, and the D1 database's). Nothing in the Worker limits how often the public
-leaderboard or a check-in save may be called, so a script could use up a day on
-purpose; a rate-limiting rule for `/api/` in the dashboard stops the crude kind (keep
-it generous: a room on one Wi-Fi shares an address).
+6:00 PM Central. A check-in that meets Cloudflare's error page keeps the person's ticks
+on their screen under "Couldn't save" and keeps trying, as for any failed save; they
+are saved once the site answers again, provided the page stays open. The Cloudflare
+dashboard shows what has been used (the Worker's metrics, and the D1 database's).
+Nothing in the Worker limits how often the public leaderboard or a check-in save may be
+called, so a script could use up a day on purpose; a rate-limiting rule for `/api/` in
+the dashboard stops the crude kind (keep it generous: a room on one Wi-Fi shares an
+address).
 
 Also:
 
 - PINs are 4 to 8 digits. What protects them is the lockout, the rate limits and
   `PIN_PEPPER`, not their length.
+- The boxes for a new PIN tell a password manager that a PIN is 4 to 8 digits, so that
+  an iPhone does not offer one of its "strong passwords", which the box cannot hold.
+  This could only be tried in Chrome. Join once on a real iPhone before sharing the
+  link: if Safari still fills in a suggestion, the PIN box will show fewer than four
+  digits and the form will ask for a PIN again; type one by hand.
 - The Excel tracker has been checked in LibreOffice and against the file format, not in
   Microsoft Excel itself. Open it once in Excel before sharing it widely.

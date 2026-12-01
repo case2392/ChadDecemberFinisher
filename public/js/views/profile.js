@@ -21,6 +21,9 @@ function describeDay(date, days, state) {
   return { className: isAhead ? 'fut' : 'pre', label: isAhead ? name : `${name}: nothing logged` };
 }
 
+/** What a wheel and a finger send when they try to scroll. */
+const SCROLL_EVENTS = ['wheel', 'touchmove'];
+
 export function createProfileSheet() {
   const body = el('div', { class: 'sheet-body' });
   const dialog = el('dialog', { class: 'sheet', 'aria-label': 'Participant profile' }, body);
@@ -76,10 +79,24 @@ export function createProfileSheet() {
       }));
   }
 
+  /**
+   * Keeps the page behind the open sheet where it is: a wheel or a drag on the dimmed
+   * area (which, like a tap there, lands on the dialog element itself) scrolls nothing.
+   * It listens on the document, and only while the sheet is open: on the dialog alone a
+   * browser scrolls for a wheel without asking, and left on for good it would make
+   * every scroll of the page wait for this code.
+   */
+  function holdPage(event) {
+    if (event.target === dialog && event.cancelable) event.preventDefault();
+  }
+
   async function open(userId) {
     openedFor = userId;
     renderLoading();
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      dialog.showModal();
+      for (const type of SCROLL_EVENTS) document.addEventListener(type, holdPage, { passive: false });
+    }
     try {
       const profile = await loadProfile(userId);
       if (openedFor === userId) renderProfile(profile);
@@ -93,17 +110,12 @@ export function createProfileSheet() {
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) close();
   });
-  // The page behind stays where it is: a wheel or a drag on the dimmed area (which, like
-  // a tap there, lands on the dialog element itself) scrolls nothing.
-  for (const type of ['wheel', 'touchmove']) {
-    dialog.addEventListener(type, (event) => {
-      if (event.target === dialog && event.cancelable) event.preventDefault();
-    }, { passive: false });
-  }
   dialog.addEventListener('close', () => {
+    for (const type of SCROLL_EVENTS) document.removeEventListener(type, holdPage);
     // The browser hands focus back to the row that opened the sheet. If a refresh has
-    // redrawn the board meanwhile that row is gone, so focus goes to the person's new one.
-    if (document.activeElement === document.body) {
+    // redrawn the board meanwhile that row is gone and focus is left on nothing (for a
+    // moment still on the closed sheet's own button), so it goes to the person's new row.
+    if (document.activeElement === document.body || dialog.contains(document.activeElement)) {
       document.querySelector(`#leaderboard [data-user-id="${openedFor}"]`)?.focus({ preventScroll: true });
     }
     openedFor = null;

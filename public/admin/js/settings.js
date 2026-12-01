@@ -328,9 +328,10 @@ function passwordSection() {
   return form;
 }
 
-/** True while the settings form holds edits that have not been saved. */
+/** True while the settings form holds edits that have not been saved, or is still to get back ones that were set aside. */
 export function hasUnsavedChanges() {
-  return baseline !== null && changedKeys(readValues()).length > 0;
+  if (baseline === null) return Object.keys(setAsideEdits).length > 0;
+  return changedKeys(readValues()).length > 0;
 }
 
 /**
@@ -339,10 +340,13 @@ export function hasUnsavedChanges() {
  * organizer signed out).
  */
 export function setAside({ keepEdits }) {
-  setAsideEdits = {};
-  if (!keepEdits || baseline === null) return;
-  const values = readValues();
-  for (const key of changedKeys(values)) setAsideEdits[key] = values[key];
+  if (!keepEdits) {
+    setAsideEdits = {};
+  } else if (baseline !== null) {
+    const values = readValues();
+    setAsideEdits = Object.fromEntries(changedKeys(values).map((key) => [key, values[key]]));
+  }
+  // Otherwise the form was never filled in since the last sign-in, and what was set aside then is still waiting.
 }
 
 export function mount(root) {

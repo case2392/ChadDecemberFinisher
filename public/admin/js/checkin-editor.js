@@ -7,7 +7,7 @@ import { fill, h, icon } from './dom.js';
 import {
   dayOfMonth, diffDays, formatCheckinOpening, formatDay, formatMonthName, formatNumber, listDates, weekdayOf,
 } from './format.js';
-import { findUser, loadOverview } from './store.js';
+import { findUser, getOverview, loadOverview, overviewIsStale } from './store.js';
 import { TIERS, busyWhile, button, formError, notice, pointsLabel, showFormError, tierBadge, tierBadgeText } from './ui.js';
 
 const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -76,22 +76,20 @@ class CheckinEditor {
 
   async load() {
     try {
-      // The overview is asked for afresh, not taken from the page: a panel left open
-      // overnight still believes it is yesterday, and "today" would be logged on the wrong day.
-      const [overview, { user, checkins }] = await Promise.all([
-        loadOverview(),
-        api.get(`/api/admin/users/${this.user.id}/checkins`),
-      ]);
-      this.adopt(overview);
+      // What "today" is, and whether check-ins have opened, comes from the overview. One that
+      // has been on screen for a while is asked for again first: a panel left open overnight
+      // still believes it is yesterday, and "today" would be logged on the wrong day.
+      this.adopt(overviewIsStale() ? await loadOverview() : getOverview());
+      if (!this.phase.checkins_open) {
+        fill(this.dialog.body, notice('info',
+          h('p', null, h('b', null, 'Nothing can be logged yet.')),
+          h('p', null, `Check-ins open ${formatCheckinOpening(this.phase, this.settings)}. Until then this goes for you as well as for participants.`)));
+        return;
+      }
+      const { user, checkins } = await api.get(`/api/admin/users/${this.user.id}/checkins`);
       Object.assign(this, { user, checkins });
     } catch (failure) {
       fill(this.dialog.body, notice('danger', h('p', null, failure.message)));
-      return;
-    }
-    if (!this.phase.checkins_open) {
-      fill(this.dialog.body, notice('info',
-        h('p', null, h('b', null, 'Nothing can be logged yet.')),
-        h('p', null, `Check-ins open ${formatCheckinOpening(this.phase, this.settings)}. Until then this goes for you as well as for participants.`)));
       return;
     }
     fill(this.dialog.body,
@@ -259,10 +257,13 @@ class CheckinEditor {
       fill(section.querySelector('.tier-tally'), h('b', null, done), `/${tierActivities.length}`);
     }
     const dirty = this.isDirty;
-    const justSaved = !dirty && this.outcome?.date === this.date && !this.outcome.changedElsewhere;
+    // What the last save came to, for as long as this day still shows it untouched.
+    const outcome = !dirty && this.outcome?.date === this.date ? this.outcome : null;
+    const heldBack = Boolean(outcome?.changedElsewhere);
+    const justSaved = Boolean(outcome) && !heldBack;
     this.nodes.save.disabled = !dirty;
-    this.nodes.status.textContent = dirty ? 'Not saved yet' : justSaved ? 'Saved' : '';
-    this.nodes.status.classList.toggle('is-dirty', dirty);
+    this.nodes.status.textContent = dirty ? 'Not saved yet' : justSaved ? 'Saved' : heldBack ? 'Not saved' : '';
+    this.nodes.status.classList.toggle('is-dirty', dirty || heldBack);
     this.nodes.status.classList.toggle('is-saved', justSaved);
   }
 

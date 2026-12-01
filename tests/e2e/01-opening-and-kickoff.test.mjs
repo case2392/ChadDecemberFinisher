@@ -206,6 +206,48 @@ describe('a page that is open when a moment passes', () => {
   });
 });
 
+describe('a form that is being filled in when a moment passes', () => {
+  test('joining as check-ins open: the note under the form changes, and the box being typed in keeps the keyboard', async () => {
+    const visitor = await openSite(browser);
+    await runClock(visitor.context, new Date(Date.parse(CHECKINS_OPEN) - 3000).toISOString());
+    await visitor.goto('/#today');
+    const { page } = visitor;
+    const note = page.locator('.view-auth .join-note');
+    assert.match(await note.innerText(), /^Check-ins open /);
+
+    const pin = page.locator('#join-pin');
+    await pin.click();
+    await page.keyboard.type('24');
+    await page.locator('.view-auth .join-note', { hasText: /^Join anytime/ }).waitFor({ timeout: 15_000 });
+    assert.equal(await pin.evaluate((box) => box === document.activeElement), true, 'focus is still in the PIN box');
+    await page.keyboard.type('68');
+    assert.equal(await pin.inputValue(), '2468', 'nothing typed across the moment is lost');
+    visitor.watch.assertClean();
+    await visitor.context.close();
+  });
+
+  test('signing in as the kickoff passes: the email being typed is not interrupted', async () => {
+    const visitor = await openSite(browser);
+    await runClock(visitor.context, new Date(Date.parse(KICKOFF) - 3000).toISOString());
+    await visitor.goto('/#me');
+    const { page } = visitor;
+    const email = page.locator('#signin-email');
+    await email.click();
+    await page.keyboard.type('kick');
+
+    // Nothing on this form changes at the kickoff; the page having heard of it is the signal.
+    const heard = await page.waitForResponse(async (response) => new URL(response.url()).pathname === '/api/state'
+      && (await response.json()).phase.status === 'live', { timeout: 15_000 });
+    await heard.finished();
+    await page.evaluate(() => new Promise((resolve) => { setTimeout(resolve, 250); }));
+    assert.equal(await email.evaluate((box) => box === document.activeElement), true, 'focus is still in the email box');
+    await page.keyboard.type('off@example.com');
+    assert.equal(await email.inputValue(), 'kickoff@example.com');
+    visitor.watch.assertClean();
+    await visitor.context.close();
+  });
+});
+
 describe('the organizer panel on the first day', () => {
   let panel;
   let person;

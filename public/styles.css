@@ -672,6 +672,10 @@ button.act.is-on:active { background: var(--tier-wash); }
 .pod-1 .pod-avatar { width: 52px; height: 52px; font-size: 26px; }
 .pod-block.is-long b { font-size: 30px; }
 .pod-1 .pod-block.is-long b { font-size: 40px; }
+/* A first place that is shared also stands in the narrower side columns: on a small
+   phone its numerals step down far enough to stay inside the block. */
+.pod-slot:not(:first-child) .pod-1 .pod-block b { font-size: min(56px, 15vw); }
+.pod-slot:not(:first-child) .pod-1 .pod-block.is-long b { font-size: min(40px, 10.6vw); }
 button.pod:focus-visible { outline-offset: 4px; border-radius: 12px; }
 
 .board-tools { margin-top: 14px; display: flex; gap: 8px; }

@@ -12,10 +12,10 @@ const LABEL_LENGTH = { min: 2, max: 90 };
 let root;
 // The one row that is being edited or is asking for confirmation:
 // { id, kind: 'edit' | 'archive' | 'delete', label, points, error, errorField }.
-// `errorField` is the input the error is about, 'label' or 'points'.
+// `errorField` is the input the error is about, 'label' or 'points', or null when it is about neither.
 let open = null;
 // What has been typed into each tier's "add" form. `points: null` means "not touched: suggest the usual value".
-const emptyDraft = () => ({ label: '', points: null, error: '', errorField: 'label' });
+const emptyDraft = () => ({ label: '', points: null, error: '', errorField: null });
 const drafts = Object.fromEntries(TIERS.map((tier) => [tier.key, emptyDraft()]));
 let busy = false;
 
@@ -66,9 +66,9 @@ function firstProblem(label, pointsText, pointsOptional = false) {
   return pointsMessage ? { message: pointsMessage, field: 'points' } : null;
 }
 
-/** Which input a refusal from the server belongs to. These routes rarely say, and then it is shown at the label. */
+/** Which input a refusal from the server is about: null when it names neither (the limit per tier, no connection). */
 function fieldOf(failure) {
-  return failure.field === 'points' ? 'points' : 'label';
+  return failure.field === 'label' || failure.field === 'points' ? failure.field : null;
 }
 
 /** What ties an input to the error line of its form: described by it, and marked invalid when the error is about it. */
@@ -129,7 +129,7 @@ function focusIn(activityId, selector) {
 }
 
 function openRow(activity, kind) {
-  open = { id: activity.id, kind, label: activity.label, points: String(activity.points), error: '', errorField: 'label' };
+  open = { id: activity.id, kind, label: activity.label, points: String(activity.points), error: '', errorField: null };
   redraw();
   focusIn(activity.id, kind === 'edit' ? 'input' : '.btn-ghost');
 }
@@ -140,11 +140,12 @@ function closeRow(activityId) {
   focusIn(activityId, '[data-tool="edit"], [data-tool="restore"]');
 }
 
+/** Shows `message` in the row being edited and puts the keyboard on the input at fault, else on the label. */
 function showOpenRowError(activityId, message, field) {
   open.error = message;
   open.errorField = field;
   redraw();
-  focusIn(activityId, `#act-${field}-${activityId}`);
+  focusIn(activityId, `#act-${field ?? 'label'}-${activityId}`);
 }
 
 async function move(activity, activeInTier, step) {
@@ -307,7 +308,7 @@ function archivedRow(activity) {
 function redrawAddForm(tier, draft) {
   drafts[tier.key] = draft;
   redraw();
-  root.querySelector(`#add-${tier.key}-${draft.errorField}`).focus();
+  root.querySelector(`#add-${tier.key}-${draft.errorField ?? 'label'}`).focus();
 }
 
 async function addActivity(tier, form) {

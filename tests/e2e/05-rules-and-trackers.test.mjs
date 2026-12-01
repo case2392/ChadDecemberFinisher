@@ -22,6 +22,13 @@ before(async () => {
 after(() => browser?.close());
 
 const flat = (text) => text.replace(/\s+/g, ' ').trim();
+/** Something a held-back request waits for: `{ opened, open() }`. */
+function gate() {
+  let open;
+  const opened = new Promise((resolve) => { open = resolve; });
+  return { opened, open };
+}
+const focusIsOn = (locator) => locator.evaluate((node) => node === document.activeElement);
 const sum = (numbers) => numbers.reduce((total, number) => total + number, 0);
 const number = (text) => Number(text.replace(/[^\d.-]/g, ''));
 
@@ -224,10 +231,18 @@ describe('tracking on paper or in Excel', () => {
     assert.equal(flat(await refusal.innerText()),
       `“tracker.exe” is a .exe file, which can't be uploaded. Use a ${allowed.slice(0, -1).join(', ')} or ${allowed.at(-1)} file.`);
 
+    // One byte too many rounds to the limit itself; the message does not give the same figure twice.
     await picker.setInputFiles({ name: 'huge-scan.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(limits.max_bytes + 1, 0x20) });
     await page.locator('.upload-state .notice-error', { hasText: 'huge-scan.pdf' }).waitFor();
     const megabytes = limits.max_bytes / (1024 * 1024);
-    assert.match(flat(await refusal.innerText()), new RegExp(`^“huge-scan\\.pdf” is ${megabytes} MB\\. The limit is ${megabytes} MB`));
+    assert.equal(flat(await refusal.innerText()),
+      `“huge-scan.pdf” is just over ${megabytes} MB. The limit is ${megabytes} MB: export it smaller, or upload a photo of it instead.`);
+
+    // A photo that is too big is not told to "upload a photo of it".
+    await picker.setInputFiles({ name: 'IMG_4032.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(limits.max_bytes + 1024 * 1024, 0x20) });
+    await page.locator('.upload-state .notice-error', { hasText: 'IMG_4032.jpg' }).waitFor();
+    assert.equal(flat(await refusal.innerText()),
+      `“IMG_4032.jpg” is ${megabytes + 1} MB. The limit is ${megabytes} MB: choose a smaller photo, or upload a screenshot of it instead.`);
 
     await picker.setInputFiles({ name: 'empty.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0) });
     await page.locator('.upload-state .notice-error', { hasText: 'empty.pdf' }).waitFor();
@@ -264,12 +279,81 @@ describe('tracking on paper or in Excel', () => {
     await first.getByRole('button', { name: `Delete ${fileName}` }).click();
     await first.getByRole('button', { name: 'Keep' }).click();
     assert.equal(await files.count(), limits.max_files, 'backing out keeps the file');
+    assert.equal(await focusIsOn(first.getByRole('button', { name: `Delete ${fileName}` })), true, 'and returns focus to where the question came from');
 
     await first.getByRole('button', { name: `Delete ${fileName}` }).click();
     await first.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.locator('.toast', { hasText: `Deleted “${fileName}”.` }).waitFor();
     assert.equal(await files.count(), limits.max_files - 1);
     assert.equal((await fetchMe(site.context)).uploads.some((upload) => upload.filename === fileName), false);
+    assert.equal(await focusIsOn(page.locator('.track .drop')), true, 'with its row gone, focus moves to the upload button');
+    site.watch.assertClean();
+  });
+
+  test('a second tap on Delete while the first is still on its way asks the server only once', async () => {
+    const { page } = site;
+    const files = page.locator('.track .files li');
+    const countBefore = await files.count();
+    const first = files.first();
+    const fileName = await first.locator('b').innerText();
+    // A slow connection: the answer is held back until the second tap has happened.
+    const answer = gate();
+    let asked = 0;
+    await page.route('**/api/uploads/*', async (route) => {
+      if (route.request().method() === 'DELETE') {
+        asked += 1;
+        await answer.opened;
+      }
+      await route.continue();
+    });
+
+    await first.getByRole('button', { name: `Delete ${fileName}` }).click();
+    const confirm = first.getByRole('button', { name: 'Delete', exact: true });
+    await confirm.click();
+    await confirm.click();
+    answer.open();
+    await page.locator('.toast', { hasText: `Deleted “${fileName}”.` }).waitFor();
+    await page.unroute('**/api/uploads/*');
+    assert.equal(asked, 1);
+    assert.equal(await page.locator('.upload-state .notice-error').count(), 0, 'and no error is shown for a file that was deleted');
+    assert.equal(await files.count(), countBefore - 1);
+    site.watch.assertClean();
+  });
+
+  test('someone who leaves Rules while a file is on its way is still told how the upload ended', async () => {
+    const { page } = site;
+    const picker = page.locator('.track input[type="file"]');
+    const leaveWhileUploading = async (fileName) => {
+      await picker.setInputFiles({ name: fileName, mimeType: 'application/pdf', buffer: PDF_BYTES });
+      await page.locator('.track .drop[aria-busy="true"]').waitFor();
+      await page.locator('.tab[data-tab="board"]').click();
+      await page.locator('.view-board').waitFor();
+    };
+
+    // The connection drops on the way, once the person is looking at another view.
+    site.watch.expectFailure({ method: 'PUT', path: '/api/uploads', aborted: true });
+    const lost = gate();
+    await page.route('**/api/uploads?*', async (route) => {
+      await lost.opened;
+      await route.abort();
+    });
+    await leaveWhileUploading('lost-on-the-way.pdf');
+    lost.open();
+    await page.locator('.toast.is-error', { hasText: "Can't reach the server." }).waitFor();
+    await page.unroute('**/api/uploads?*');
+
+    // It arrives.
+    await page.locator('.tab[data-tab="rules"]').click();
+    const arrived = gate();
+    await page.route('**/api/uploads?*', async (route) => {
+      await arrived.opened;
+      await route.continue();
+    });
+    await leaveWhileUploading('made-it.pdf');
+    arrived.open();
+    await page.locator('.toast', { hasText: 'Uploaded “made-it.pdf”. The organizer can see it now.' }).waitFor();
+    await page.unroute('**/api/uploads?*');
+    assert.equal((await fetchMe(site.context)).uploads.some((upload) => upload.filename === 'made-it.pdf'), true);
     site.watch.assertClean();
   });
 });

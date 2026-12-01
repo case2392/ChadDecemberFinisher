@@ -605,7 +605,9 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      ring of daily activities done; a date switcher when more than one date is editable
      ("Today" / "Yesterday"); three groups: Daily (always open), This week, This month,
      each heading stating its rule in a few words ("Daily · 1 pt each", "This week ·
-     3 pts each, once per week", "This month · 5 pts each, once in December").
+     3 pts each, once per week", "This month · 5 pts each, once in December"). When
+     the activities of a tier are worth different amounts the heading gives the range
+     and every row shows its own points, which are then part of its accessible name.
      A short standing note: this challenge is for everyone — adapt any activity to your
      ability. Each activity is a large tap target (≥ 48 px) with clear on/off state. A
      weekly or monthly item already logged on another date shows as done with
@@ -635,7 +637,10 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      States: before check-ins open → one static line, "Check-ins open Tue, Dec 1 at
      8:00 AM Central Time" (from `checkins_open_at`), and a preview of the activity list
      (not tappable); from then on the check-in works normally, including the hours
-     between the opening and the kickoff; after the window closes → final results message.
+     between the opening and the kickoff; after the end, while a day is still open, a
+     notice says until when it can be logged ("until the end of today", or the date
+     when `grace_days` leaves it open longer); after the window closes → final results
+     message.
   2. **Leaderboard** (`#board`, default when signed out) — the hero: eyebrow, title +
      subtitle, the date range derived from the settings ("December 1–31") followed by the
      tagline, the elapsed ticker (see above), three stats (participants, check-ins
@@ -655,7 +660,8 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
      participants. Tapping anyone opens a profile sheet with that person's month heatmap
      (from `/api/users/:id`; mention bonus points when non-zero as "includes N pts from
      an uploaded tracker"; another person's unlogged days are shown plain, not marked as
-     missed; going back, or to another view, closes the sheet). Recent activity feed:
+     missed; going back, or to another view, closes the sheet, and while it is open
+     the page behind it does not scroll). Recent activity feed:
      the 8 newest items, with "Show N more". Refreshes every 60 s while the tab is
      visible and on tab focus, and at once when the person joins or changes their name.
      Figures from 10,000 are shown compactly ("12.4K") in the stat tiles and podium.
@@ -742,7 +748,10 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
 - **Join / sign in** — shown in place of Today and Me when signed out, and as a call to
   action on the leaderboard. Two tabs: "I'm new" and "I've joined". Me opens on "I've
   joined"; Today opens on "I'm new", except in a browser that has been signed in
-  before (a member whose session ended), where it opens on "I've joined" too.
+  before (a member whose session ended), where it opens on "I've joined" too. The
+  address `#join` always opens on "I'm new"; the empty leaderboard's "Join the
+  challenge" button leads there. A page left open while the kickoff or the check-in
+  opening passes keeps the keyboard in the field being typed in.
   The fields for a new PIN carry `passwordrules` (digits only, 4–8), so a password
   manager does not suggest a password the PIN field cannot hold.
   Join: display name ("shown on the leaderboard"), email ("never shown publicly — only
@@ -761,7 +770,10 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
   PNG icons 192/512 (render them from an SVG with Playwright — Chromium is pre-installed,
   `require('playwright')` works from any directory; do not install it).
 - Accessibility: semantic landmarks, real `<button>`s, `aria-pressed` on activity toggles,
-  visible focus rings, AA contrast, `aria-live` for save status and toasts.
+  visible focus rings, AA contrast, `aria-live` for save status and toasts. A redraw
+  never leaves keyboard focus on nothing: it stays on the day that was switched to or
+  picked, moves to the Close button of a profile once it has loaded and back to that
+  person's row when it closes, and survives the background refresh.
 
 ### Visual direction — "Daylight" (chosen by the organizer; this is binding)
 
@@ -836,7 +848,13 @@ cobalt for actions, display font for headings and numbers.
   grid, toggle activities for that person and press "Save this day" (uses the admin
   check-in route; shows `ignored`). A weekly or monthly activity that already counts
   on another date is shown locked with "Already counted on <date>" and a way to go to
-  that day; switching day or closing with unsaved changes asks first.
+  that day; switching day or closing with unsaved changes asks first. What today is
+  comes from the overview, which is asked for afresh as the editor opens when it is
+  more than 30 seconds old (the page may have been open since yesterday). Before
+  saving, the editor checks that the day still holds what it was showing:
+  a day the participant has logged meanwhile is not saved over, the editor says so
+  and shows the day as it now is. Closing the edit dialog with Escape or its close
+  button asks first too when something was typed.
   Below 1100 px the table becomes a list of cards with a "Sort by" menu.
 - **Uploaded trackers**: every uploaded file with participant, file name, size and date;
   download, delete, and a shortcut to that participant's "Points from an uploaded
@@ -853,6 +871,11 @@ cobalt for actions, display font for headings and numbers.
   sends only what changed; change admin password. The limits of section 3 are checked
   in the browser before sending, and again by the server. Changing a date or the
   timezone once anything has been logged asks for confirmation first, saying what moves.
+  After a save the form shows every value as the server stored it. When fresh data
+  arrives, a field the organizer has edited keeps his text and every other field
+  follows the server, so a setting saved from another tab or device is never sent back
+  as it was. Signing out with unsaved settings asks first; settings typed when the
+  session runs out are put back into the form after the next sign-in.
 - **Danger zone**: recompute, reset check-ins, reset participants (type RESET to confirm,
   in any letter case; each dialog offers the CSV exports as a record first).
 - Every mutation shows success/failure feedback; server `error.message` is surfaced.
@@ -861,10 +884,17 @@ cobalt for actions, display font for headings and numbers.
 - Exports and uploaded files are downloaded through links that check the session first,
   so an expired session returns to the gate instead of saving the server's error
   message as the file.
-- The overview is refetched quietly when the tab becomes visible or a section is opened
-  and the data is more than 30 seconds old; a Refresh button does it on demand.
+- The overview is refetched quietly when the tab becomes visible, a section is opened or
+  the check-in editor is opened, and the data is more than 30 seconds old; a Refresh
+  button does it on demand.
 - After a dialog closes or a row is redrawn, keyboard focus returns to the control that
-  was used (or to the top of the section when its row is gone).
+  was used (or to the top of the section when its row is gone). After signing in it is
+  at the top of the open section. "Skip to content" moves focus there without leaving
+  the section. An error at the gate, in the settings or in an activity's form is tied
+  to the field it is about (`aria-invalid="true"`, `aria-describedby`), and focus goes
+  to that field.
+- The page title names the open section ("Settings · Organizer · December Finisher
+  2026"); behind the gate it is the plain "Organizer panel".
 
 ## 7. Quality bar
 
