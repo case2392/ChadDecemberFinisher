@@ -178,6 +178,7 @@ describe('settings', () => {
       start_date: '2026-12-01', end_date: '2026-12-31', kickoff_time: '06:30', checkin_open_time: '05:00',
       timezone: 'Europe/London',
       grace_days: 0, registration_open: false, join_code: 'abc', announcement: 'Hi', max_participants: 25,
+      prize_1: 'A hoodie', prize_2: 'A ticket', prize_3: '',
     };
     assert.deepEqual(patch(all), all);
     // Nothing the organizer can edit is missing from the list above.
@@ -204,6 +205,25 @@ describe('settings', () => {
   test('the eyebrow may be emptied to hide it', () => {
     assert.equal(patch({ eyebrow: '  ' }).eyebrow, '');
     assertInvalid(() => patch({ eyebrow: 'e'.repeat(61) }), 'eyebrow');
+  });
+
+  test('each prize is one tidy line of at most 80 characters, and may be left empty to hide it', () => {
+    for (const key of ['prize_1', 'prize_2', 'prize_3']) {
+      assert.equal(patch({ [key]: '  A   signed \t jersey \n' })[key], 'A signed jersey');
+      assert.equal(patch({ [key]: '' })[key], '');
+      assert.equal(patch({ [key]: ' \n ' })[key], '');
+      assert.equal(patch({ [key]: 'p'.repeat(80) })[key], 'p'.repeat(80));
+      assert.equal(patch({ [key]: `${'p'.repeat(40)}   ${'q'.repeat(39)}` })[key].length, 80, 'counted after tidying');
+      assertInvalid(() => patch({ [key]: 'p'.repeat(81) }), key);
+      for (const code of [0, 7, 27, 127]) {
+        assertInvalid(() => patch({ [key]: `Bad${String.fromCharCode(code)}prize` }), key);
+      }
+      for (const notText of [5, null, ['A hoodie'], { text: 'A hoodie' }]) assertInvalid(() => patch({ [key]: notText }), key);
+    }
+    assert.match(
+      (() => { try { patch({ prize_2: 'p'.repeat(81) }); } catch (error) { return error.message; } return ''; })(),
+      /2nd place.*at most 80 characters/,
+    );
   });
 
   test('why_text keeps paragraphs but tidies the spacing', () => {

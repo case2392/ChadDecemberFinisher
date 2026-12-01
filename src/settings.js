@@ -42,6 +42,9 @@ export function publicSettings(settings) {
     registration_open: settings.registration_open,
     join_code_required: settings.join_code !== '',
     announcement: settings.announcement,
+    prize_1: settings.prize_1,
+    prize_2: settings.prize_2,
+    prize_3: settings.prize_3,
   };
 }
 

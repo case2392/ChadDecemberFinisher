@@ -197,6 +197,9 @@ const TEXT_SETTINGS = {
   why_text: { label: '"Why we do this"', max: 2000, multiline: true },
   join_code: { label: 'Join code', max: 40 },
   announcement: { label: 'Announcement', max: 280 },
+  prize_1: { label: 'The 1st place prize', max: 80 },
+  prize_2: { label: 'The 2nd place prize', max: 80 },
+  prize_3: { label: 'The 3rd place prize', max: 80 },
 };
 
 function cleanTextSetting(key, value) {

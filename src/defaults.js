@@ -24,6 +24,10 @@ export const DEFAULT_SETTINGS = {
   registration_open: true,
   join_code: '',
   announcement: '',
+  // What first, second and third place on the final leaderboard win. An empty one is not shown.
+  prize_1: 'Custom Branded December Finisher Hoodie',
+  prize_2: '$50 off Breakthrough Ticket',
+  prize_3: '$50 off Breakthrough Ticket',
   max_participants: 500,
   admin_password_hash: null,
 };

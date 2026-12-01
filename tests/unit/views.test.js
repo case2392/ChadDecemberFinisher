@@ -63,6 +63,7 @@ describe('settings shapes', () => {
     assert.deepEqual(Object.keys(open), [
       'title', 'subtitle', 'eyebrow', 'tagline', 'why_text', 'start_date', 'end_date', 'kickoff_time',
       'checkin_open_time', 'timezone', 'grace_days', 'registration_open', 'join_code_required', 'announcement',
+      'prize_1', 'prize_2', 'prize_3',
     ]);
     for (const key of Object.keys(open).filter((name) => name !== 'join_code_required')) {
       assert.deepEqual(open[key], DEFAULT_SETTINGS[key], key);

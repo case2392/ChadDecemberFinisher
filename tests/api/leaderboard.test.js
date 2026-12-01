@@ -231,7 +231,8 @@ describe('phase and scoring', () => {
     ]);
     assert.deepEqual(Object.keys(state.settings).sort(), [
       'announcement', 'checkin_open_time', 'end_date', 'eyebrow', 'grace_days', 'join_code_required', 'kickoff_time',
-      'registration_open', 'start_date', 'subtitle', 'tagline', 'timezone', 'title', 'why_text',
+      'prize_1', 'prize_2', 'prize_3', 'registration_open', 'start_date', 'subtitle', 'tagline', 'timezone', 'title',
+      'why_text',
     ]);
     for (const [key, value] of Object.entries(CALENDAR)) assert.equal(state.settings[key], value, key);
     for (const activity of state.activities) {
