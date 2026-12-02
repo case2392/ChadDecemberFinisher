@@ -747,12 +747,13 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        same code (`public/js/prizes.js`), under the same rules for empty places.
 - **Profile photos.** A member can add a photo that replaces their initial.
   - One avatar component draws a member's circle everywhere one is drawn: the "My
-    December" identity bar, the leaderboard podium, the roster shown before anyone has
-    points, and the profile sheet. It shows the photo (`avatar_url`) when set and
-    otherwise the initial exactly as before; if the image fails to load it falls back to
-    the initial. Same size, shape, ring and badge as the initial circles: the approved
-    design does not shift. No avatar is added where none was drawn (the ranked list
-    rows, the feed).
+    December" identity bar, the leaderboard podium, every row of the leaderboard list
+    (the roster shown before anyone has points and the ranked rows after), and the
+    profile sheet. It shows the photo (`avatar_url`) when set and otherwise the initial;
+    if the image fails to load it falls back to the initial. Same size, shape, ring and
+    badge as the initial circles. In a ranked row the circle (34 px, a little larger than
+    the roster's 28 px so a face can be made out) sits between the rank and the name, in a
+    46 px column; row photos load lazily. The feed has no circles.
   - Adding and changing: on My December the identity bar's circle is a button with a
     small camera badge, accessible name "Add a profile photo" / "Change your profile
     photo"; Account settings has the "Profile photo" row (Add / Change, Remove).

@@ -290,7 +290,7 @@ describe('the circle of a member', () => {
     await site.context.close();
   });
 
-  test('on the podium and in the profile sheet; never in the ranked rows or the feed', async () => {
+  test('on the podium, in the ranked rows and in the profile sheet; never in the feed', async () => {
     await logByApi(people.Pia, TODAY, [...ids.daily, ids.weekly[0]], NOW);
     await logByApi(people.Nico, TODAY, ids.daily, NOW);
     await logByApi(people.Cora, TODAY, ids.daily.slice(0, 6), NOW);
@@ -310,7 +310,18 @@ describe('the circle of a member', () => {
       return document.elementFromPoint(badge.left + badge.width / 2, badge.top + badge.height / 2) === node.querySelector('i');
     });
     assert.equal(onTop, true);
-    assert.equal(await page.locator('.ranks img, .feed img, .ranks .rank-mini').count(), 0, 'the ranked rows and the feed have no circles');
+    assert.equal(await page.locator('.feed img, .feed .rank-mini, .feed .avatar').count(), 0, 'the feed has no circles');
+
+    // Every ranked row has a circle between the rank and the name, a little larger than the roster's.
+    const ranked = page.locator(`.ranks [data-user-id="${people.Pat.id}"]`);
+    assert.deepEqual(await circle(ranked.locator('.rank-mini')), { initial: 'P' });
+    assert.equal(await page.locator('.ranks .rank').count(), await page.locator('.ranks .rank .rank-mini').count());
+    const layout = await ranked.evaluate((row) => {
+      const box = (selector) => row.querySelector(selector).getBoundingClientRect();
+      const [rank, mini, name, points] = [box('.rank-n'), box('.rank-mini'), box('.rank-name'), box('.rank-pts')];
+      return { size: [mini.width, mini.height], inOrder: rank.right <= mini.left && mini.right < name.left && name.right <= points.left };
+    });
+    assert.deepEqual(layout, { size: [34, 34], inOrder: true });
 
     await page.locator(`.podium [data-user-id="${people.Cora.id}"]`).click();
     const sheet = page.locator('dialog.sheet[open]');
@@ -387,7 +398,10 @@ describe('adding a photo through the crop screen', () => {
     const state = await fetchState(NOW);
     const pat = state.leaderboard.find((row) => row.id === people.Pat.id);
     assert.equal(pat.avatar_url, me.user.avatar_url);
-    // Pat is fourth, in the ranked rows, which have no circle at all: the photo appears in his profile.
+    // Pat is fourth, in the ranked rows: the photo is in his row and in his profile.
+    // (Row photos load lazily, so the row is brought on screen first.)
+    await page.locator(`.ranks [data-user-id="${people.Pat.id}"]`).scrollIntoViewIfNeeded();
+    await waitForPhoto(page.locator(`.ranks [data-user-id="${people.Pat.id}"] .rank-mini`), me.user.avatar_url);
     await page.locator(`.ranks [data-user-id="${people.Pat.id}"]`).click();
     await waitForPhoto(page.locator('dialog.sheet[open] .ident .avatar'), me.user.avatar_url);
     await page.keyboard.press('Escape');
@@ -716,6 +730,7 @@ describe('the file and its removal', () => {
     await row.getByRole('button', { name: 'Remove photo' }).click();
     await page.locator('.toast', { hasText: 'Your photo is removed.' }).last().waitFor();
     await page.locator('.tab[data-tab="board"]').click();
+    assert.deepEqual(await circle(page.locator(`.ranks [data-user-id="${people.Pat.id}"] .rank-mini`)), { initial: 'P' });
     await page.locator(`.ranks [data-user-id="${people.Pat.id}"]`).click();
     const sheet = page.locator('dialog.sheet[open]');
     await sheet.locator('.cal').waitFor();

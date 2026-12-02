@@ -199,6 +199,7 @@ export function createBoardView({ openProfile }) {
     return el('li', {},
       el('button', profileButton(person, isYou ? 'rank is-you' : 'rank', rowLabel(person, isYou)),
         el('span', { class: 'rank-n' }, person.rank),
+        avatar(person, { className: 'rank-mini', loading: 'lazy' }),
         el('span', { class: 'rank-body' },
           el('span', { class: 'rank-name' }, el('span', {}, person.name), isYou && youTag(), person.logged_today && el('i', { class: 'dot' })),
           el('span', { class: 'rank-meta' }, streakBits(person)),
