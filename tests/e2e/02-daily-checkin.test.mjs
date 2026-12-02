@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  BASE_URL, adoptSession, at, expectOk, fetchMe, fetchState, hasNoSidewaysScroll, idsByTier, joinByApi, launchBrowser,
-  openSite, resetChallenge, tickedOnScreen, waitUntilSaved,
+  BASE_URL, adoptSession, answerPhotoPromptBeforehand, at, expectOk, fetchMe, fetchState, hasNoSidewaysScroll,
+  idsByTier, joinByApi, launchBrowser, openSite, resetChallenge, tickedOnScreen, waitUntilSaved,
 } from './helpers.mjs';
 
 const DAY_ONE = '2026-12-01';
@@ -39,6 +39,7 @@ async function signedInSite(name, now, viewport) {
   const person = await joinByApi({ name, now });
   const site = await openSite(browser, { now, viewport });
   await adoptSession(site.context, person);
+  await answerPhotoPromptBeforehand(site.context);
   return { ...site, person };
 }
 

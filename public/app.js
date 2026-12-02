@@ -13,6 +13,8 @@ import { toast } from './js/toast.js';
 import { createAuthView } from './js/views/auth.js';
 import { createBoardView } from './js/views/board.js';
 import { createMeView } from './js/views/me.js';
+import { createPhotoPrompt } from './js/views/photo-prompt.js';
+import { createPhotoSheet } from './js/views/photo.js';
 import { createProfileSheet } from './js/views/profile.js';
 import { createRulesView } from './js/views/rules.js';
 import { createTodayView } from './js/views/today.js';
@@ -31,6 +33,7 @@ const connectionSlot = el('div', {});
 notices.append(announcementSlot, connectionSlot);
 
 const profileSheet = createProfileSheet();
+const photoSheet = createPhotoSheet();
 /** The view on screen: `{ name, view }`. */
 let current = null;
 /**
@@ -91,6 +94,22 @@ const saver = createCheckinSaver({
 });
 saver.subscribe(renderSaveFailure);
 
+const photoPrompt = createPhotoPrompt({
+  choosePhoto: photoSheet.choose,
+  isSaving: () => saver.hasUnsaved() || saver.isFailing(),
+});
+/** The member the one-time photo question was last considered for. */
+let promptConsideredFor = null;
+
+/** A member who has just come in (back to the app, or by signing in) may be asked for a photo once. */
+function considerPhotoPrompt() {
+  const memberId = store.me?.user.id ?? null;
+  if (memberId === promptConsideredFor) return;
+  promptConsideredFor = memberId;
+  if (memberId === null) photoPrompt.withdraw();
+  else photoPrompt.offer();
+}
+
 // ---------------------------------------------------------------- routing
 
 const TITLES = { today: 'Today', board: 'Leaderboard', rules: 'Rules', auth: 'Join' };
@@ -129,7 +148,7 @@ function resolveRoute() {
 function createView(route) {
   switch (route.view) {
     case 'today': return createTodayView({ saver, openDate: route.extra });
-    case 'me': return createMeView({ navigate, signOut: handleSignOut });
+    case 'me': return createMeView({ navigate, signOut: handleSignOut, choosePhoto: photoSheet.choose });
     case 'rules': return createRulesView();
     case 'auth': return createAuthView({ mode: route.mode, landAfterSignIn: (hash) => { landing = hash ? { signedIn: true, hash } : null; } });
     default: return createBoardView({ openProfile: profileSheet.open });
@@ -294,6 +313,7 @@ function onStoreChange() {
   renderConnection();
   watchPhaseBoundary();
   render();
+  considerPhotoPrompt();
 }
 
 function showStartupError(error) {
@@ -320,8 +340,10 @@ async function start() {
   onStoreChange();
 
   window.addEventListener('hashchange', () => {
-    // Going back with a profile open leaves the profile too, instead of leaving it over the next view.
+    // Going back with a sheet open leaves the sheet too, instead of leaving it over the next view.
     profileSheet.close();
+    photoSheet.close();
+    photoPrompt.withdraw();
     render({ addressChanged: true });
   });
   // The address hash is the route, so "skip to content" moves focus without touching it.

@@ -94,6 +94,64 @@ export function sessionCheckinsQuery(db, tokenHash) {
   ).bind(tokenHash);
 }
 
+// Profile photos. A payload needs only which participants have one and its version
+// (see avatarUrl in src/lib/views.js), so every query here but one reads `user_id` and
+// `version`, never `data`; `bytes > 0` leaves out the rows of removed photos, which are
+// kept for their version (see clearAvatarStatement). Each payload asks for them in one
+// query beside its others, never one per participant.
+
+/** `{ user_id, version }` for everyone who has a photo. */
+export function avatarVersionsQuery(db) {
+  return db.prepare('SELECT user_id, version FROM avatars WHERE bytes > 0');
+}
+
+/** `{ user_id, version }` of one participant's photo: no row when there is none. */
+export function userAvatarQuery(db, userId) {
+  return db.prepare('SELECT user_id, version FROM avatars WHERE user_id = ? AND bytes > 0').bind(userId);
+}
+
+/** The same for the participant behind a session token, to ride in the same batch as the session lookup. */
+export function sessionAvatarQuery(db, tokenHash) {
+  return db.prepare(
+    `SELECT a.user_id, a.version
+     FROM sessions s JOIN avatars a ON a.user_id = s.user_id
+     WHERE s.token_hash = ? AND s.kind = 'user' AND a.bytes > 0`,
+  ).bind(tokenHash);
+}
+
+/** `{ version, bytes }` of a photo, without the photo: enough to answer HEAD and a revalidation. */
+export function avatarHeadQuery(db, userId) {
+  return db.prepare('SELECT version, bytes FROM avatars WHERE user_id = ? AND bytes > 0').bind(userId);
+}
+
+/** `{ version, bytes, data }`: the only query that reads a photo, for the route that sends it. */
+export function avatarImageQuery(db, userId) {
+  return db.prepare('SELECT version, bytes, data FROM avatars WHERE user_id = ? AND bytes > 0').bind(userId);
+}
+
+/**
+ * Stores a participant's new photo (`image` from cleanAvatarImage) as version 1, or as
+ * the next version when they have had one before. Nothing is stored for a participant
+ * who has been removed meanwhile.
+ */
+export function saveAvatarStatement(db, userId, image, nowIso) {
+  return db.prepare(
+    `INSERT INTO avatars (user_id, version, bytes, data, updated_at)
+     SELECT ?1, 1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
+     ON CONFLICT (user_id) DO UPDATE SET
+       version = avatars.version + 1, bytes = excluded.bytes, data = excluded.data, updated_at = excluded.updated_at`,
+  ).bind(userId, image.bytes.length, image.base64, nowIso);
+}
+
+/**
+ * Removes a participant's photo, and does nothing when there is none. The row stays,
+ * emptied, so that a later photo continues the version count: starting again at 1
+ * would hand out an address that browsers may still hold the removed photo for.
+ */
+export function clearAvatarStatement(db, userId, nowIso) {
+  return db.prepare("UPDATE avatars SET bytes = 0, data = '', updated_at = ?2 WHERE user_id = ?1 AND bytes > 0").bind(userId, nowIso);
+}
+
 export function recentCheckinsQuery(db, limit) {
   return db.prepare(
     `SELECT user_id, date, acts, points, daily_count, extra_count, updated_at

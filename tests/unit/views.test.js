@@ -4,8 +4,8 @@ import { describe, test } from 'node:test';
 import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from '../../src/defaults.js';
 import { buildScoring } from '../../src/lib/scoring.js';
 import {
-  activityList, adminProfile, buildChallenge, buildFeed, buildLeaderboard, buildStats, checkinsByDate, daysByDate,
-  isLocked, ownProfile, publicProfile, streakContext,
+  activityList, adminProfile, avatarUrl, avatarVersions, buildChallenge, buildFeed, buildLeaderboard, buildStats,
+  checkinsByDate, daysByDate, isLocked, ownProfile, publicProfile, streakContext,
 } from '../../src/lib/views.js';
 import { adminSettings, parseSettings, publicSettings } from '../../src/settings.js';
 
@@ -13,6 +13,7 @@ const NOON_DEC_10 = Date.parse('2026-12-10T18:00:00Z');
 const ACTIVITIES = DEFAULT_ACTIVITIES.map((activity, index) => ({ id: index + 1, ...activity }));
 const DAILY_IDS = ACTIVITIES.filter((activity) => activity.tier === 'daily').map((activity) => activity.id);
 const WEEKLY_ID = ACTIVITIES.find((activity) => activity.tier === 'weekly').id;
+const NO_PHOTOS = avatarVersions([]);
 
 function userRow(overrides) {
   return {
@@ -103,9 +104,9 @@ describe('leaderboard and profiles', () => {
   });
 
   test('leaderboard rows have exactly the public fields — no email, no PIN material', () => {
-    const [row] = buildLeaderboard([userRow({ points: 30, days: 3, last_date: '2026-12-10', run_len: 3, best_streak: 3 })], challenge);
+    const [row] = buildLeaderboard([userRow({ points: 30, days: 3, last_date: '2026-12-10', run_len: 3, best_streak: 3 })], challenge, NO_PHOTOS);
     assert.deepEqual(row, {
-      rank: 1, id: 1, name: 'Sam', goal: 'Finish', points: 30, days: 3, streak: 3, best_streak: 3,
+      rank: 1, id: 1, name: 'Sam', avatar_url: null, goal: 'Finish', points: 30, days: 3, streak: 3, best_streak: 3,
       logged_today: true, joined_at: '2026-11-30T12:00:00.000Z',
     });
   });
@@ -115,11 +116,11 @@ describe('leaderboard and profiles', () => {
     // of the schema has columns this one no longer lists.
     const user = { ...userRow({ points: 30, days: 3 }), no_longer_used: 40, rank: 1 };
     const shapes = [
-      buildLeaderboard([user], challenge), publicProfile(user, challenge), ownProfile(user, challenge),
-      adminProfile(user, challenge, '2026-12-10T18:00:00.000Z'),
+      buildLeaderboard([user], challenge, NO_PHOTOS), publicProfile(user, challenge, NO_PHOTOS), ownProfile(user, challenge, NO_PHOTOS),
+      adminProfile(user, challenge, '2026-12-10T18:00:00.000Z', NO_PHOTOS),
     ];
     assert.equal(JSON.stringify(shapes).includes('no_longer_used'), false);
-    assert.equal(buildLeaderboard([user], challenge)[0].points, 30);
+    assert.equal(buildLeaderboard([user], challenge, NO_PHOTOS)[0].points, 30);
   });
 
   test('the activity list has exactly the public fields, in the order given', () => {
@@ -133,7 +134,7 @@ describe('leaderboard and profiles', () => {
       userRow({ id: 1, name: 'Today', points: 9, days: 4, last_date: '2026-12-10', run_len: 4, best_streak: 4 }),
       userRow({ id: 2, name: 'Yesterday', points: 8, days: 4, last_date: '2026-12-09', run_len: 2, best_streak: 3 }),
       userRow({ id: 3, name: 'Lapsed', points: 7, days: 4, last_date: '2026-12-08', run_len: 4, best_streak: 4 }),
-    ], challenge);
+    ], challenge, NO_PHOTOS);
     assert.deepEqual(rows.map((row) => [row.name, row.streak, row.best_streak, row.logged_today]), [
       ['Today', 4, 4, true],
       ['Yesterday', 2, 3, false],
@@ -146,18 +147,34 @@ describe('leaderboard and profiles', () => {
       ...userRow({ points: 20, days: 2, last_date: '2026-12-10', run_len: 2, best_streak: 2 }),
       rank: 3,
     };
-    assert.deepEqual(publicProfile(user, challenge), {
-      id: 1, name: 'Sam', goal: 'Finish', points: 20, days: 2, streak: 2, best_streak: 2, rank: 3,
+    assert.deepEqual(publicProfile(user, challenge, NO_PHOTOS), {
+      id: 1, name: 'Sam', avatar_url: null, goal: 'Finish', points: 20, days: 2, streak: 2, best_streak: 2, rank: 3,
       joined_at: '2026-11-30T12:00:00.000Z',
     });
-    assert.deepEqual(ownProfile(user, challenge), {
-      id: 1, name: 'Sam', email: 'sam@example.com', goal: 'Finish', joined_at: '2026-11-30T12:00:00.000Z',
+    assert.deepEqual(ownProfile(user, challenge, NO_PHOTOS), {
+      id: 1, name: 'Sam', avatar_url: null, email: 'sam@example.com', goal: 'Finish', joined_at: '2026-11-30T12:00:00.000Z',
       points: 20, days: 2, streak: 2, best_streak: 2, rank: 3,
     });
-    assert.deepEqual(adminProfile(user, challenge, '2026-12-10T18:00:00.000Z'), {
-      id: 1, name: 'Sam', email: 'sam@example.com', goal: 'Finish', points: 20, days: 2, streak: 2, best_streak: 2,
-      rank: 3, last_date: '2026-12-10', joined_at: '2026-11-30T12:00:00.000Z', last_active_at: null, locked: false,
+    assert.deepEqual(adminProfile(user, challenge, '2026-12-10T18:00:00.000Z', NO_PHOTOS), {
+      id: 1, name: 'Sam', avatar_url: null, email: 'sam@example.com', goal: 'Finish', points: 20, days: 2, streak: 2,
+      best_streak: 2, rank: 3, last_date: '2026-12-10', joined_at: '2026-11-30T12:00:00.000Z', last_active_at: null,
+      locked: false,
     });
+  });
+
+  test('every shape of a participant carries the address of their photo, with its version, or null', () => {
+    const versions = avatarVersions([{ user_id: 2, version: 1 }, { user_id: 3, version: 4 }]);
+    assert.equal(avatarUrl(2, versions), '/api/avatars/2?v=1');
+    assert.equal(avatarUrl(3, versions), '/api/avatars/3?v=4');
+    assert.equal(avatarUrl(1, versions), null);
+    assert.equal(avatarUrl(2, NO_PHOTOS), null);
+
+    const users = [1, 2, 3].map((id) => ({ ...userRow({ id, name: `Person ${id}`, points: 10 - id }), rank: id }));
+    assert.deepEqual(buildLeaderboard(users, challenge, versions).map((row) => row.avatar_url), [null, '/api/avatars/2?v=1', '/api/avatars/3?v=4']);
+    const [, second, third] = users;
+    assert.equal(publicProfile(third, challenge, versions).avatar_url, '/api/avatars/3?v=4');
+    assert.equal(ownProfile(second, challenge, versions).avatar_url, '/api/avatars/2?v=1');
+    assert.equal(adminProfile(users[0], challenge, '2026-12-10T18:00:00.000Z', versions).avatar_url, null);
   });
 
   test('an account is locked only while locked_until is in the future', () => {

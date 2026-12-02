@@ -1,6 +1,7 @@
-// The prizes on a database like the live one: seeded before the three prize settings
-// existed, so it has no rows for them and never will until the organizer saves one
-// (see seeded-earlier-database.js). The runner gives this file a server of its own.
+// The prizes on a database that is up to date with the schema but was seeded before the
+// three prize settings existed, so it has no rows for them and never will until the
+// organizer saves one (see seeded-earlier-database.js). The runner gives this file a
+// server of its own.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

@@ -1,23 +1,28 @@
 // Route table: which handler answers which method and path.
 
 import {
-  adminLogin, adminLogout, createActivity, deleteActivity, deleteUser, getOverview, getUserCheckins, patchActivity,
-  patchUser, putActivityOrder, putPassword, putSettings, putUserCheckin, recompute, reset,
+  adminLogin, adminLogout, createActivity, deleteActivity, deleteUser, deleteUserAvatar, getOverview, getUserCheckins,
+  patchActivity, patchUser, putActivityOrder, putPassword, putSettings, putUserCheckin, recompute, reset,
 } from './routes/admin.js';
 import { exportCsv } from './routes/export.js';
-import { getMe, join, login, logout, patchMe, putCheckin } from './routes/participant.js';
-import { getProfile, getState } from './routes/public.js';
+import { deleteAvatar, getMe, join, login, logout, patchMe, putAvatar, putCheckin } from './routes/participant.js';
+import { getAvatar, getProfile, getState } from './routes/public.js';
 
 // ':id' matches a positive whole number and reaches the handler as a number;
-// ':date' is passed through as text for the handler to validate.
+// ':date' is passed through as text for the handler to validate. A photo is the one
+// thing the API answers HEAD for, as a file would be.
 const ROUTES = [
   ['GET', '/api/state', getState],
   ['GET', '/api/users/:id', getProfile],
+  ['GET', '/api/avatars/:id', getAvatar],
+  ['HEAD', '/api/avatars/:id', getAvatar],
   ['POST', '/api/join', join],
   ['POST', '/api/login', login],
   ['POST', '/api/logout', logout],
   ['GET', '/api/me', getMe],
   ['PATCH', '/api/me', patchMe],
+  ['PUT', '/api/me/avatar', putAvatar],
+  ['DELETE', '/api/me/avatar', deleteAvatar],
   ['PUT', '/api/checkins/:date', putCheckin],
 
   ['POST', '/api/admin/login', adminLogin],
@@ -30,6 +35,7 @@ const ROUTES = [
   ['DELETE', '/api/admin/activities/:id', deleteActivity],
   ['PATCH', '/api/admin/users/:id', patchUser],
   ['DELETE', '/api/admin/users/:id', deleteUser],
+  ['DELETE', '/api/admin/users/:id/avatar', deleteUserAvatar],
   ['GET', '/api/admin/users/:id/checkins', getUserCheckins],
   ['PUT', '/api/admin/users/:id/checkins/:date', putUserCheckin],
   ['GET', '/api/admin/export', exportCsv],

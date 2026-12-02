@@ -32,15 +32,19 @@
 <script type="module" src="/app.js"></script>
 <!-- Every module app.js loads, so the browser fetches them together rather than layer by layer. -->
 <link rel="modulepreload" href="/js/api.js">
+<link rel="modulepreload" href="/js/avatar.js">
 <link rel="modulepreload" href="/js/calendar.js">
 <link rel="modulepreload" href="/js/checkin-saver.js">
+<link rel="modulepreload" href="/js/crop.js">
 <link rel="modulepreload" href="/js/dom.js">
 <link rel="modulepreload" href="/js/fit.js">
 <link rel="modulepreload" href="/js/format.js">
 <link rel="modulepreload" href="/js/forms.js">
 <link rel="modulepreload" href="/js/lockup.js">
 <link rel="modulepreload" href="/js/logo.js">
+<link rel="modulepreload" href="/js/photo-file.js">
 <link rel="modulepreload" href="/js/prizes.js">
+<link rel="modulepreload" href="/js/sheet.js">
 <link rel="modulepreload" href="/js/startline.js">
 <link rel="modulepreload" href="/js/stats.js">
 <link rel="modulepreload" href="/js/store.js">
@@ -51,6 +55,8 @@
 <link rel="modulepreload" href="/js/views/auth.js">
 <link rel="modulepreload" href="/js/views/board.js">
 <link rel="modulepreload" href="/js/views/me.js">
+<link rel="modulepreload" href="/js/views/photo-prompt.js">
+<link rel="modulepreload" href="/js/views/photo.js">
 <link rel="modulepreload" href="/js/views/profile.js">
 <link rel="modulepreload" href="/js/views/rules.js">
 <link rel="modulepreload" href="/js/views/today.js">
@@ -74,6 +80,9 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.6l9.2 16.2H2.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.25" fill="currentColor"/></symbol>
     <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.4-5.5M19.5 4v4.5H15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9.2 4.5h5.6a1.6 1.6 0 011.38.8L17.3 7H19a2.5 2.5 0 012.5 2.5v8A2.5 2.5 0 0119 20H5a2.5 2.5 0 01-2.5-2.5v-8A2.5 2.5 0 015 7h1.7l1.12-1.7a1.6 1.6 0 011.38-.8zM12 10.1a3.5 3.5 0 100 7 3.5 3.5 0 000-7z" fill="currentColor"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
     <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M4 10v4h3l8 4.5v-13L7 10zM18.5 9.5a4 4 0 010 5M9 14.5V19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>

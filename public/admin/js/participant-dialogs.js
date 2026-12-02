@@ -2,10 +2,12 @@
 
 import { api } from './api.js';
 import { confirmAction, openDialog } from './dialog.js';
-import { h, icon } from './dom.js';
+import { fill, h, icon } from './dom.js';
 import { characterCount, plural } from './format.js';
 import { findUser, getOverview, setOverview } from './store.js';
-import { busyWhile, copyButton, field, formError, notice, showFieldErrors, showFormError, toast } from './ui.js';
+import {
+  avatar, busyWhile, button, copyButton, field, formError, notice, showFieldErrors, showFormError, toast,
+} from './ui.js';
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PIN_SHAPE = /^\d{4,8}$/;
@@ -38,6 +40,42 @@ function editChanges(values, user) {
   return changes;
 }
 
+/**
+ * The member's profile photo in the edit dialog, with the one thing the organizer can do
+ * to it: take it down (members add and change their own). Asks first; afterwards the
+ * block shows the initial that replaces the photo and says so, and the keyboard goes to
+ * that sentence because the button it was on has gone. Null when there is no photo: the
+ * dialog then says nothing about photos. `onRemoved` runs once the photo is gone.
+ */
+function photoBlock(user, onRemoved) {
+  if (!user.avatar_url) return null;
+  const remove = button('Remove photo', {
+    iconName: 'trash', class: 'btn-danger-outline btn-small', id: 'edit-photo-remove',
+    onClick: async () => {
+      const removed = await confirmAction({
+        eyebrow: 'Profile photo',
+        title: `Remove ${user.name}'s profile photo?`,
+        body: h('p', null, 'They can add another.'),
+        confirmLabel: 'Remove photo',
+        run: async () => setOverview(await api.delete(`${userPath(user.id)}/avatar`)),
+      });
+      if (!removed) return;
+      onRemoved();
+      const done = h('p', { class: 'photo-done', role: 'status', tabindex: '-1' },
+        icon('check'), h('span', null, 'Photo removed. Their initial shows in its place.'));
+      fill(block, avatar({ ...user, avatar_url: null }, 'avatar-lg'), done);
+      done.focus();
+    },
+  });
+  const block = h('div', { class: 'photo-block' },
+    avatar(user, 'avatar-lg'),
+    h('p', { class: 'photo-text' },
+      h('b', null, 'Profile photo'),
+      h('span', null, 'Shown on the leaderboard in place of their initial.')),
+    remove);
+  return block;
+}
+
 /** Edit a participant's name, email and goal. */
 export function openEditParticipant(userId) {
   const user = findUser(userId);
@@ -49,6 +87,8 @@ export function openEditParticipant(userId) {
   };
   const error = formError();
   const save = h('button', { type: 'submit', class: 'btn btn-primary' }, h('span', null, 'Save changes'));
+  // A photo removed in this dialog is already saved, so "Nothing was changed" would be wrong.
+  let photoRemoved = false;
 
   const readValues = () => ({
     name: tidy(inputs.name.value),
@@ -60,6 +100,7 @@ export function openEditParticipant(userId) {
     eyebrow: 'Edit participant',
     title: user.name,
     body: [
+      photoBlock(user, () => { photoRemoved = true; }),
       h('div', { class: 'form-grid' },
         field({ label: 'Name', hint: 'Shown on the leaderboard.', control: inputs.name, key: 'name' }),
         field({ label: 'Email', hint: 'What they sign in with. Only you can see it.', control: inputs.email, key: 'email' }),
@@ -80,7 +121,7 @@ export function openEditParticipant(userId) {
       const changes = editChanges(values, user);
       if (Object.keys(changes).length === 0) {
         dialog.close();
-        toast('Nothing was changed.');
+        if (!photoRemoved) toast('Nothing was changed.');
         return;
       }
       try {

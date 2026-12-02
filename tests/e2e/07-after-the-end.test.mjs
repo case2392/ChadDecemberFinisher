@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  BASE_URL, DESKTOP, adoptSession, at, expectOk, fetchMe, fetchState, idsByTier, joinByApi, launchBrowser, logByApi,
-  openSite, readTicker, resetChallenge, signInAsOrganizer, waitUntilSaved,
+  BASE_URL, DESKTOP, adoptSession, answerPhotoPromptBeforehand, at, expectOk, fetchMe, fetchState, idsByTier,
+  joinByApi, launchBrowser, logByApi, openSite, readTicker, resetChallenge, signInAsOrganizer, waitUntilSaved,
 } from './helpers.mjs';
 
 const LAST_DAY = '2026-12-31';
@@ -54,6 +54,7 @@ describe('the day after the last day', () => {
   test('the last day can still be logged, and the check-in says so', async () => {
     const site = await openSite(browser, { now: GRACE_DAY });
     await adoptSession(site.context, people.Fin);
+    await answerPhotoPromptBeforehand(site.context);
     await site.goto('/#today');
     const { page } = site;
     await page.locator('.view-today.is-checkin').waitFor();
@@ -80,6 +81,7 @@ describe('the day after the last day, when people may go back three days', () =>
 
     const site = await openSite(browser, { now: GRACE_DAY });
     await adoptSession(site.context, people.Lee);
+    await answerPhotoPromptBeforehand(site.context);
     await site.goto('/#today');
     const { page } = site;
     await page.locator('.view-today.is-checkin').waitFor();
@@ -101,6 +103,7 @@ describe('once the grace day is over', () => {
   test('the check-in is closed: Today shows the final result and the server refuses a save', async () => {
     const site = await openSite(browser, { now: CLOSED });
     await adoptSession(site.context, people.Fin);
+    await answerPhotoPromptBeforehand(site.context);
     await site.goto('/');
     const { page } = site;
     await page.locator('.view-today').waitFor();

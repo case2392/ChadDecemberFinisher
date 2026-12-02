@@ -91,11 +91,11 @@ function originMatchesHost(origin, host) {
 
 /**
  * Reads the whole request body, refusing it (413) as soon as it is known to be over
- * the limit for JSON: up front when Content-Length says so, and again while reading,
- * because that header can be missing or wrong.
+ * `maxBytes`: up front when Content-Length says so, and again while reading, because
+ * that header can be missing or wrong.
  */
-async function readBody(request) {
-  if (Number(request.headers.get('Content-Length') ?? 0) > MAX_JSON_BYTES) throw tooLarge();
+async function readBody(request, maxBytes) {
+  if (Number(request.headers.get('Content-Length') ?? 0) > maxBytes) throw tooLarge();
   if (!request.body) return new Uint8Array(0);
 
   const reader = request.body.getReader();
@@ -105,7 +105,7 @@ async function readBody(request) {
     const { done, value } = await reader.read();
     if (done) break;
     received += value.byteLength;
-    if (received > MAX_JSON_BYTES) {
+    if (received > maxBytes) {
       await reader.cancel();
       throw tooLarge();
     }
@@ -121,9 +121,12 @@ async function readBody(request) {
   return body;
 }
 
-/** Parses the request body as a JSON object. An empty body counts as `{}`. */
-export async function readJsonObject(request) {
-  const text = new TextDecoder().decode(await readBody(request));
+/**
+ * Parses the request body as a JSON object. An empty body counts as `{}`. Bodies are
+ * limited to 16 KB; a route that takes more (a photo) says how much in `maxBytes`.
+ */
+export async function readJsonObject(request, { maxBytes = MAX_JSON_BYTES } = {}) {
+  const text = new TextDecoder().decode(await readBody(request, maxBytes));
   if (text.trim() === '') return {};
   let value;
   try {

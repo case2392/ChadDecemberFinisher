@@ -133,6 +133,27 @@ export function showFormError(node, message) {
   node.hidden = !message;
 }
 
+/** The first letter of a name, as the public site puts it in a member's circle. */
+function initialOf(name) {
+  const first = [...name.trim()][0];
+  return first ? first.toUpperCase() : '?';
+}
+
+/**
+ * A member's circle: their profile photo, or their initial when they have none.
+ * `avatar_url` is used exactly as the server sent it. The initial is always there under
+ * the photo, so a photo that cannot be loaded (one taken down since this data arrived
+ * answers 404) leaves the initial showing. Decorative: the name is always written beside it.
+ */
+export function avatar(user, className = '') {
+  const circle = h('span', { class: `avatar ${className}`.trim(), 'aria-hidden': 'true' }, initialOf(user.name));
+  if (user.avatar_url) {
+    // Lazy: with hundreds of rows, only the photos scrolled into view are fetched.
+    circle.append(h('img', { alt: '', loading: 'lazy', src: user.avatar_url, onError: (event) => event.target.remove() }));
+  }
+  return circle;
+}
+
 /** The small numbered square in a tier's colour. */
 export function tierBadge(tierKey, text) {
   return h('span', { class: `tier-badge tier-${tierKey}`, 'aria-hidden': 'true' }, text);

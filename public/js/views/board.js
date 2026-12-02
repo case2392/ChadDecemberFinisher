@@ -3,7 +3,8 @@
 // feed. It is the first thing anyone sees when the link is shared, and it refreshes
 // itself in place.
 
-import { el, fill, icon, initialOf, scrollToElement } from '../dom.js';
+import { avatar } from '../avatar.js';
+import { el, fill, icon, scrollToElement } from '../dom.js';
 import { refitOnResize } from '../fit.js';
 import {
   dateOfInstant, dateRange, formatNumber, formatTally, openingSentence, plural, shortDate, timeAgo,
@@ -183,7 +184,7 @@ export function createBoardView({ openProfile }) {
     const score = formatTally(person.points);
     return el('li', { class: 'pod-slot' },
       el('button', profileButton(person, POD_CLASSES[Math.min(person.rank, PODIUM_SIZE) - 1], rowLabel(person, isYou)),
-        el('span', { class: 'pod-avatar' }, initialOf(person.name), el('i', {}, person.rank)),
+        avatar(person, { className: 'pod-avatar' }, el('i', {}, person.rank)),
         el('span', { class: 'pod-name' }, person.name),
         isYou && youTag(),
         el('span', { class: score.length > PODIUM_ROOM ? 'pod-block is-long' : 'pod-block' },
@@ -211,7 +212,7 @@ export function createBoardView({ openProfile }) {
     const joined = `Joined ${shortDate(dateOfInstant(person.joined_at, timeZone))}`;
     return el('li', {},
       el('button', profileButton(person, isYou ? 'rank is-roster is-you' : 'rank is-roster', `${person.name}, ${joined}. Open profile.`),
-        el('span', { class: 'rank-mini' }, initialOf(person.name)),
+        avatar(person, { className: 'rank-mini', loading: 'lazy' }),
         el('span', { class: 'rank-body' },
           el('span', { class: 'rank-name' }, el('span', {}, person.name), isYou && youTag()),
           el('span', { class: 'rank-meta' }, joined))));

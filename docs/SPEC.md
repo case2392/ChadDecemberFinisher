@@ -72,9 +72,10 @@ public/
 tests/unit/*.test.js node:test, pure logic and checks on the site's own files
 tests/api/*.test.js  node:test against a running `wrangler dev`
 tests/e2e/*.test.mjs node:test driving Chromium through the Playwright library
+tests/fixtures/avatars/     small JPEGs for the profile-photo tests (README there says how they were made)
 scripts/run-api-tests.mjs   starts wrangler dev on a free port with a fresh
-                            --persist-to temp dir, and a second one on a database
-                            shaped like the live one (section 3); runs tests/api, tears down
+                            --persist-to temp dir, and more on databases shaped like
+                            the live one (section 3, section 7); runs tests/api, tears down
 scripts/run-e2e.mjs         starts wrangler dev the same way for tests/e2e, and a second
                             one without an organizer password; expects a globally
                             installed Playwright
@@ -148,6 +149,17 @@ seed it exactly once and activities the organizer deleted never come back. A lat
 change to `src/defaults.js` therefore does not reach a database that has already been
 touched: change it in the admin panel instead. No manual migration step.
 
+The version is `SCHEMA_VERSION` in `src/schema.js`, now **2** (version 2 added
+`avatars`). On a database marked with an older version the same batch runs once more,
+and there it only adds: the tables that version lacked, and a row for each setting
+that has none yet, holding the default it already read as (`INSERT OR IGNORE`: a
+setting that has a row keeps its value, an empty one included). The activities are
+not seeded again, because the marker is there. Two requests racing on a cold start
+both run it harmlessly; afterwards each new isolate asks for the marker once, as
+before. (An isolate still running the previous version during a deploy would set the
+marker back to 1; the next new isolate then runs the batch again, which finds nothing
+to add.)
+
 ```
 settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)            -- JSON-encoded values
 activities(id INTEGER PK AUTOINCREMENT, tier TEXT CHECK(tier IN('daily','weekly','monthly')),
@@ -167,7 +179,23 @@ checkins(user_id INTEGER, date TEXT, acts TEXT /* JSON array of activity ids, as
 sessions(token_hash TEXT PRIMARY KEY, kind TEXT CHECK(kind IN('user','admin')),
          user_id INTEGER NULL, created_at TEXT, expires_at TEXT)
 rate_limits(bucket TEXT, key TEXT, window_start INTEGER, count INTEGER, PRIMARY KEY(bucket,key))
+avatars(user_id INTEGER PRIMARY KEY, version INTEGER NOT NULL, bytes INTEGER NOT NULL,
+        data TEXT NOT NULL /* base64 of the JPEG */, updated_at TEXT NOT NULL)   -- since version 2
 ```
+
+- `avatars` holds one profile photo per participant. The JPEG is stored as base64
+  text because binding a BLOB to D1 costs CPU in proportion to its size. `version`
+  counts the photos the participant has had (the first is 1) and is part of the
+  photo's address (section 4), so a new photo always gets an address no browser has
+  cached. Removing a photo (the participant's own route or the organizer's) sets
+  `bytes = 0` and `data = ''` but keeps the row, so the next photo continues the count:
+  starting again at 1 would hand out an address that browsers may still hold the
+  removed photo for. Removing the participant, or "reset participants", deletes the
+  rows outright (participant ids are never reused). "Reset check-ins" leaves them.
+- Nothing reads `data` except the route that sends the photo. Every payload learns
+  who has a photo from one query per request, `SELECT user_id, version FROM avatars
+  WHERE bytes > 0 …`, never one per participant. `version` and `bytes` come before
+  `data` in the row, so that query never touches the pages holding the photo.
 
 - `users.run_len` = length of the consecutive-day run ending at `last_date` (the latest
   logged date). Current streak at read time = `run_len` if `last_date ≥ anchor − 1` else 0.
@@ -195,15 +223,20 @@ rate_limits(bucket TEXT, key TEXT, window_start INTEGER, count INTEGER, PRIMARY 
     (never `*` from a table);
   - what the API returns is built field by field (most of it in `src/lib/views.js`),
     never by passing a database row through;
-  - the schema must not ask for a table, column or index the live database lacks
-    (`CREATE TABLE IF NOT EXISTS` would not add it there). Adding one needs a migration
-    of its own, planned for both kinds of database.
+  - the schema must not ask for a column or index of an existing table that the live
+    database lacks (`CREATE TABLE IF NOT EXISTS` would not add it there). Something new
+    can only be a table of its own, added to `SCHEMA_STATEMENTS` together with raising
+    `SCHEMA_VERSION`, which makes the batch run once more on the live database (see
+    above); `avatars` was added that way. The unit tests run that upgrade on a copy of
+    the live database's shape and contents and check that it adds and changes nothing
+    else.
 
 ### Settings keys and defaults
 
 A key that is missing from the `settings` table reads as its default, so adding a
 setting never needs a migration (the production database was seeded before
-`checkin_open_time` and the three prizes existed).
+`checkin_open_time` and the three prizes existed; the upgrade to schema version 2 wrote
+rows for the ones it still lacked, holding those same defaults).
 
 | key | default | notes |
 |---|---|---|
@@ -270,7 +303,8 @@ them from that module or from `/api/state`.
 
 ## 4. HTTP API
 
-All API routes live under `/api/`. JSON in, JSON out, `Cache-Control: no-store`.
+All API routes live under `/api/`. JSON in, JSON out, `Cache-Control: no-store`. The
+one exception is the profile photo itself (`GET /api/avatars/:id`, below), a JPEG.
 
 - Success: HTTP 2xx, `{ "ok": true, ... }`.
 - Failure: HTTP 4xx/5xx, `{ "ok": false, "error": { "code": "snake_case", "message": "Human readable sentence." } }`.
@@ -288,7 +322,8 @@ All API routes live under `/api/`. JSON in, JSON out, `Cache-Control: no-store`.
   (else 415 `bad_request`) and, when an `Origin` header is present, its host must equal
   the request host (else 403 `forbidden`). There is no exception: a request with any
   other content type is refused before its route is looked at. No CORS headers are ever sent.
-- JSON bodies over 16 KB → 413 `too_large`. A body field the route does not know → 400
+- JSON bodies over 16 KB → 413 `too_large`; the one route with a limit of its own is
+  `PUT /api/me/avatar`, 200 KB, room for a 100 KB photo as base64. A body field the route does not know → 400
   naming it (so a typo never passes silently; in particular `goal` is not accepted on
   join). Unknown `/api/*` route → 404 JSON. A known path with the wrong method → 405
   `bad_request` with an `Allow` header. Unhandled exception → 500 JSON with a generic
@@ -321,7 +356,9 @@ All API routes live under `/api/`. JSON in, JSON out, `Cache-Control: no-store`.
 - A request whose session cookie no longer maps to a live session is answered 401
   together with a `Set-Cookie` that drops the stale cookie.
 - IP rate limits (fixed window, `CF-Connecting-IP`, fall back to `"local"`): join 200/hour,
-  login 300/15 min, admin login 10/15 min (`src/lib/limits.js`). → 429
+  login 300/15 min, admin login 10/15 min, photo uploads 100/hour (bucket `avatar`;
+  counted once a photo has been accepted, so a refused one costs nothing; removing a
+  photo is not limited) (`src/lib/limits.js`). → 429
   `rate_limited`. The join and sign-in limits are deliberately far above what a team
   needs: everyone may share one address (event Wi-Fi, or a mobile carrier's shared
   addresses) and will join within the same hour of the link going out. They stop a
@@ -381,8 +418,9 @@ When `TEST_MODE` is not `"1"` the header is ignored.
                "max_monthly": 10 },  // sum of monthly points
   "stats": { "participants": 12, "checkins_today": 7, "total_activities": 431 },
   "leaderboard": [
-    { "rank": 1, "id": 4, "name": "Sam", "goal": "", "points": 120, "days": 3, "streak": 3,
-      "best_streak": 3, "logged_today": true, "joined_at": "2026-11-30T18:00:00.000Z" }
+    { "rank": 1, "id": 4, "name": "Sam", "avatar_url": "/api/avatars/4?v=2", "goal": "", "points": 120,
+      "days": 3, "streak": 3, "best_streak": 3, "logged_today": true, "joined_at": "2026-11-30T18:00:00.000Z" },
+    { "rank": 2, "id": 9, "name": "Alex", "avatar_url": null, /* … */ }
   ],
   "feed": [   // newest first, max 20, merged from recent check-ins and recent joins
     // "daily" counts the logged daily activities that are on the list now, so it never
@@ -401,14 +439,32 @@ When `TEST_MODE` is not `"1"` the header is ignored.
 Everywhere in the API, a user's `points` is their **score**: the sum of the points of
 their check-ins.
 
+Every user object that the apps draw as a circle carries **`avatar_url`**: the address
+of the participant's profile photo, `"/api/avatars/<id>?v=<version>"`, or `null` when
+they have none. That is the leaderboard rows of `/api/state`, `user` of
+`/api/users/:id`, `user` of the `/api/me` body (and of every route that returns it),
+`users[]` of the organizer's overview and `user` of the organizer's check-ins of one
+participant. The feed does not carry it. It is an address relative to the site; the
+photo itself is never part of a payload.
+
 `starts_at`/`ends_at` must be correct for any IANA zone including DST transitions
 (compute the UTC instant of a local wall-clock time properly; unit-test it, including a
 kickoff time that falls in a spring-forward gap, which resolves to the first valid
 instant after the gap).
 
 `GET /api/users/:id` — public profile for the leaderboard drill-down:
-`{ ok, user: { id, name, goal, points, days, streak, best_streak, rank, joined_at },
+`{ ok, user: { id, name, avatar_url, goal, points, days, streak, best_streak, rank, joined_at },
    days: { "2026-12-01": { "points": 22, "daily": 10, "extras": 2 } } }`. 404 if unknown.
+
+`GET /api/avatars/:id` (and `HEAD`) — a participant's profile photo, public like the
+leaderboard it is shown on. 200 with the JPEG bytes and exactly these headers:
+`Content-Type: image/jpeg`, `Content-Length`, `ETag: "avatar-<id>-v<version>"`,
+`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`,
+`Cross-Origin-Resource-Policy: same-origin`, and `Cache-Control: public,
+max-age=31536000, immutable` when the query's `v` is the current version, otherwise
+(no `v`, or an older one) `Cache-Control: no-cache` with the current photo. A matching
+`If-None-Match` is answered 304. `HEAD` gives the same headers without a body. A
+participant without a photo, or one who does not exist → 404 JSON `not_found`.
 
 ### Participant
 
@@ -428,8 +484,8 @@ up a second time needs to hear "sign in instead". Joining is allowed in any phas
 ```jsonc
 {
   "ok": true,
-  "user": { "id": 4, "name": "Sam", "email": "sam@example.com", "goal": "", "joined_at": "…",
-            "points": 120, "days": 3, "streak": 3, "best_streak": 3, "rank": 1 },
+  "user": { "id": 4, "name": "Sam", "avatar_url": "/api/avatars/4?v=2", "email": "sam@example.com",
+            "goal": "", "joined_at": "…", "points": 120, "days": 3, "streak": 3, "best_streak": 3, "rank": 1 },
   "checkins": {
     "2026-12-01": { "activities": [1, 2, 3, 13, 18], "points": 11, "daily": 3, "extras": 2,
                     "updated_at": "…" }
@@ -454,6 +510,28 @@ body), `not_started` (before check-ins open; the message says when they open), `
 `ignored[].on` is present for the `*_done` reasons. `archived` is reported for an
 archived activity that is not already part of that date's check-in; one that is stays.
 
+`PUT /api/me/avatar` `{ image }` → the signed-in participant's new profile photo; returns
+the `GET /api/me` body, whose `user.avatar_url` now names it. `image` is base64 of the
+file (a `data:…;base64,` prefix is tolerated and stripped). JSON like every other
+mutation, with a body limit of 200 KB (413 `too_large` above it). The server decodes it
+and walks its JPEG segments (`src/lib/jpeg.js`) whatever the app sent, and refuses
+with 400 `bad_request`, `field: "image"` and a sentence a person understands anything
+that is not all of: at most 100 KB (102,400 bytes) once decoded; a baseline or
+progressive JPEG (starts `FF D8 FF`, has a start-of-frame segment before its image data,
+well-formed segments, ends with `FF D9` and nothing after it); square, 64 to 512 pixels
+a side by its frame header; and free of metadata: no APP1 segment (Exif, XMP: where a
+phone writes the GPS position) and no APP13 (IPTC, which can name the place). The app's
+crop screen always produces such a file; the messages for metadata and for the wrong
+size send the person there. The first photo is version 1, each later one the next
+number, also after a removal. Counted against the `avatar` rate limit. Errors:
+`unauthenticated`, `bad_request`, `too_large`, `rate_limited`.
+
+`DELETE /api/me/avatar` → removes the signed-in participant's photo (doing it twice, or
+without a photo, is fine) and returns the `GET /api/me` body.
+
+There is no route that names another participant's photo for writing: both act on the
+participant behind the session.
+
 ### Admin
 
 Admin auth is separate from participant accounts.
@@ -470,7 +548,7 @@ rate-limit counters older than a day.
    admin_password_source: "database" | "environment",
    phase, scoring, stats,
    activities: [ { id, tier, label, points, sort, archived, times_logged } ],  // includes archived
-   users: [ { id, name, email, goal, points, days, streak, best_streak, rank, last_date,
+   users: [ { id, name, avatar_url, email, goal, points, days, streak, best_streak, rank, last_date,
               joined_at, last_active_at, locked: bool } ] }`  // leaderboard order
 
 `PUT /api/admin/settings` `{ any subset of the editable keys }` → validates and saves;
@@ -489,8 +567,11 @@ activities per tier.
 `PATCH /api/admin/users/:id` `{ name?, email?, goal?, new_pin?, unlock?: true }` →
 overview. Any other field is refused (400 naming it), like everywhere else. A new PIN
 also unlocks the account and signs the participant out everywhere.
-`DELETE /api/admin/users/:id` → removes the user, their sessions and check-ins → overview.
-`GET /api/admin/users/:id/checkins` → `{ ok, user: {…admin fields}, checkins: {same shape as /api/me} }`.
+`DELETE /api/admin/users/:id` → removes the user, their sessions, check-ins and profile photo → overview.
+`DELETE /api/admin/users/:id/avatar` → takes the participant's profile photo down
+(moderation; they can add another, which gets the next version) → overview. Without a
+photo it changes nothing; an unknown participant → 404.
+`GET /api/admin/users/:id/checkins` → `{ ok, user: {…admin fields, avatar_url included}, checkins: {same shape as /api/me} }`.
 `PUT /api/admin/users/:id/checkins/:date` `{ activities }` → same semantics as the
 participant route (archived activities already on the day stay, and the organizer can
 take one off), but any challenge day ≤ today is allowed. Returns
@@ -505,8 +586,8 @@ Proper CSV quoting; cells beginning with `=`, `+`, `-`, `@` are prefixed with `'
 
 `POST /api/admin/recompute` → overview.
 `POST /api/admin/reset` `{ scope: "checkins" | "participants", confirm: "RESET" }` →
-"checkins" deletes all check-ins and zeroes the aggregates;
-"participants" also deletes all users and participant sessions. Returns the overview body.
+"checkins" deletes all check-ins and zeroes the aggregates (profile photos stay);
+"participants" also deletes all users, participant sessions and profile photos. Returns the overview body.
 `PUT /api/admin/password` `{ new_password }` (≥ 10 chars) → stores a hash in
 `settings.admin_password_hash` and invalidates other admin sessions (the one that made
 the change stays signed in).
@@ -618,8 +699,9 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
   3. **Me** (`#me`), titled "My December" (the month name comes from `start_date`) —
      this is the screen a person lands on **immediately after joining**, so it must
      read as a welcome. In order:
-     - an identity bar: initial avatar, display name, the person's own email, and a
-       "Sign out" button;
+     - an identity bar: the person's avatar (their profile photo, or their initial
+       without one; it is also the button to add or change the photo, see "Profile
+       photos" below), display name, the person's own email, and a "Sign out" button;
      - four stat tiles: POINTS, RANK (`#1`), DAYS, STREAK (with a flame), and best
        streak as a secondary detail;
      - the month calendar: S M T W T F S header, one cell per challenge day showing the
@@ -634,7 +716,8 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        finished-strong message;
      - a primary button to the check-in ("Check in for today"), or before check-ins
        open the static "Check-ins open Tue, Dec 1 at 3:00 PM Central Time" line;
-     - account settings, collapsed by default: edit name / email / optional goal / PIN.
+     - account settings, collapsed by default: edit name / email / optional goal / PIN,
+       and a "Profile photo" row with Add / Change and Remove.
      On later visits a signed-in person still lands on Today by default.
   4. **Rules** (`#rules`) — two sections, plus a third while any prize is set, in this
      order (with no prize set the view has exactly the first two and ends with the
@@ -662,6 +745,56 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
        "once in the challenge").
      - **Prizes** — the same caption and rows as on the Leaderboard view, drawn by the
        same code (`public/js/prizes.js`), under the same rules for empty places.
+- **Profile photos.** A member can add a photo that replaces their initial.
+  - One avatar component draws a member's circle everywhere one is drawn: the "My
+    December" identity bar, the leaderboard podium, the roster shown before anyone has
+    points, and the profile sheet. It shows the photo (`avatar_url`) when set and
+    otherwise the initial exactly as before; if the image fails to load it falls back to
+    the initial. Same size, shape, ring and badge as the initial circles: the approved
+    design does not shift. No avatar is added where none was drawn (the ranked list
+    rows, the feed).
+  - Adding and changing: on My December the identity bar's circle is a button with a
+    small camera badge, accessible name "Add a profile photo" / "Change your profile
+    photo"; Account settings has the "Profile photo" row (Add / Change, Remove).
+  - The crop screen (hand-written, no library): a file input that accepts images (on a
+    phone it offers the camera or the library); then a square stage showing the photo
+    under a circular mask, so the person sees exactly what the circle will show; drag
+    to position (pointer events, touch and mouse), pinch to zoom on touch, a zoom
+    slider, and the keyboard (arrow keys move, + and − zoom); the photo can never be
+    dragged so far that the circle shows an empty area. Buttons "Use photo", "Choose
+    another photo", "Cancel". "Use photo" draws the crop onto a 256 × 256 canvas and
+    encodes it as JPEG at quality about 0.86, lowering the quality until the file is at
+    most 100 KB (102,400 bytes). Any APP1 or APP13 segment in the encoded file is
+    removed before it is sent (Chromium writes none; the encoders of the browsers that
+    could not be tried here might), and it is uploaded as base64 in the JSON body of
+    `PUT /api/me/avatar`.
+  - Decoding uses `createImageBitmap(file, { imageOrientation: 'from-image' })` where
+    available, falling back gracefully, so a sideways phone photo comes out upright;
+    a very large photo is scaled down before it is drawn, so a 12-megapixel image does
+    not exhaust a phone's memory. The CSP stays `img-src 'self' data:`: no `blob:`
+    URL is put in an `<img>` (the photo is drawn to a canvas instead).
+  - States, in plain words: a file that is not a readable image; a photo too small to
+    fill the circle (under 64 px); uploading (the button busy, no second submit); the
+    server's refusal shown verbatim; offline. After a successful upload the new photo
+    shows at once everywhere on the page (identity bar, leaderboard), without a reload.
+  - A one-time prompt: when a signed-in member without a photo opens the app (on a
+    return visit or after signing in, but not in the page load in which they have just
+    joined, and never while a check-in save is in progress), once the first render
+    has settled, a small sheet: heading "Add a profile photo?", one line "It shows on
+    the leaderboard in place of your initial.", buttons "Add a photo" (opens the
+    picker) and "Not now". Either choice, or dismissing the sheet, is remembered for
+    that member on that device (`localStorage`, keyed by member id: `df:photo-prompt:<id>`),
+    so it never appears on its own again; the entry points on My December remain. It is
+    recorded the moment it is shown, so a reload while it is open does not bring it
+    back. It waits until the fonts have loaded and about a second more, and it is not
+    shown in that page load once the person has tapped or typed meanwhile (they came to
+    do something; it is asked on a later visit), nor while any sheet is open or a
+    check-in is being saved or failing to save. It behaves like the app's other sheets
+    (focus moves into the sheet itself, so a stray key press cannot answer it; Escape
+    and a tap on the backdrop close it, focus returns, the page behind does not scroll).
+  - Account settings' "Profile photo" row reads "Add photo" or "Change photo", and
+    "Remove photo" while there is one (it removes at once, with a toast). A tap on the
+    backdrop, like Escape, does not close the crop screen while it is saving.
 - **The team's logo** (`public/brand/invictus.svg`, a single-colour vector) appears in
   exactly two places, both on the Leaderboard (home) view, the way the organizer's
   reference site places a logo — but with **no caption of any kind** (it is not a
@@ -801,6 +934,10 @@ cobalt for actions, display font for headings and numbers.
   and shows the day as it now is. Closing the edit dialog with Escape or its close
   button asks first too when something was typed.
   Below 1100 px the table becomes a list of cards with a "Sort by" menu.
+  Beside each name, in the table and on the cards, a small circle with the member's
+  profile photo, or their initial without one. The edit dialog of a member who has a
+  photo shows it, with a "Remove photo" button that asks first ("Remove <name>'s
+  profile photo? They can add another.") and uses `DELETE /api/admin/users/:id/avatar`.
 - **Activities**: three columns/sections by tier; inline edit of label and points; add;
   archive/unarchive; delete (offered only while never logged; a line at the top says
   that logged ones can only be archived); move up/down (persisted with the order
@@ -848,8 +985,19 @@ cobalt for actions, display font for headings and numbers.
   editable window, streak/best streak, ranking with ties, scoring/max score, CSV
   quoting, the three prize settings (trimmed, inner whitespace collapsed, at most 80
   characters, empty allowed, control characters refused, part of the public settings),
-  and the schema against the one the live database was created with (it asks
-  for nothing that database lacks, and runs on it without changing anything).
+  the JPEG inspector (signature, segment walk, frame size, APP1 found anywhere, end
+  marker, every way of being cut short, something after the end) and the base64
+  handling, the rules for a profile photo (every refusal, exactly 100 KB still
+  accepted), and the schema against the one the live database was created with (it asks
+  nothing new of a table that database has, and runs on it adding only new tables).
+  The upgrade to version 2 is run on a copy of the live database as it stands (members,
+  check-ins, a deleted, a renamed and an added activity, an emptied prize, settings
+  without rows): every row there stays as it was, the deleted activity does not come
+  back, only the photos table and the missing setting rows are added, two cold
+  requests racing do the same as one, and a second cold start asks one question and
+  writes nothing. The route handlers are run on an in-memory stand-in for D1 to show
+  that a payload asks for photo versions in one statement however many members there
+  are, and that nothing but the photo route reads a photo.
 - API tests against real `wrangler dev` (use `--var TEST_MODE:1 --var ADMIN_PASSWORD:…`,
   a fresh `--persist-to` directory and `X-Test-Now`) covering: join/login/logout, PIN
   lockout, name and email uniqueness, join code, check-in happy path, weekly/monthly
@@ -863,7 +1011,17 @@ cobalt for actions, display font for headings and numbers.
   a database that was seeded before the prize settings existed, so it has no rows for
   them: the defaults appear all the same, for everyone and for the organizer. On the
   main server a prize is saved and `/api/state` reflects it, a prize that is too long
-  is refused with a message naming the field, and empty prizes are accepted.
+  is refused with a message naming the field, and empty prizes are accepted. A fourth
+  runs on the live database as it stands when schema version 2 is deployed: the first
+  requests race, everything reads as before with `avatar_url: null`, a session from
+  before still works, members sign in with their old PINs and check in, a photo can be
+  added, and the organizer sees it all. Profile photos: upload, `avatar_url` with its
+  version on every shape, the bytes served back unchanged with exactly the headers of
+  section 4, HEAD, 304, a replacement and the old address answering `no-cache`,
+  removal and the version continuing after it, every refusal with its message and
+  field, 401 / 415 / 413 / 429, that no route touches another member's photo, the
+  organizer's removal, removal with the member and both resets, and that no payload
+  carries the photo.
 - Unit tests over the site's own files: everything in `public/` has a type the pack
   script knows and resolves every local address it points at, nothing is loaded from
   another host, the `modulepreload` list equals the import graph, the Content-Security-
@@ -880,7 +1038,10 @@ cobalt for actions, display font for headings and numbers.
   at 320 px; one place emptied; all three emptied, leaving no heading on either view and
   Rules with exactly its two sections; the organizer editing the three fields and the
   public page following), the
-  organizer panel, the end of the challenge, the team's logo, and a
+  organizer panel, the end of the challenge, the team's logo, profile photos (adding
+  one through the crop screen with the fixtures in `tests/fixtures/avatars/`, the photo
+  showing everywhere on the page at once, the fall-back to the initial, the one-time
+  prompt, the organizer taking one down), and a
   deployment without an organizer password. No test hard-codes the prize wording: the
   defaults are read from `src/defaults.js` or `/api/state`. Every page a test opens must stay free of
   console errors, failed requests, policy violations and requests to other hosts,

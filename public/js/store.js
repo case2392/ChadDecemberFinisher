@@ -56,12 +56,26 @@ export function now() {
 // ---------------------------------------------------------------- public state
 
 let stateRequest = null;
+let stateRequestsSent = 0;
+/**
+ * The participant's latest change of photo, `{ userId, avatarUrl, before }`: it is put on
+ * their leaderboard row the moment it is saved, and an answer to a state request sent
+ * before then (number `before` or lower) still has the old photo, so it gets the new one.
+ */
+let ownPhoto = null;
+
+function showOwnPhoto(state) {
+  const row = ownPhoto && state?.leaderboard.find((person) => person.id === ownPhoto.userId);
+  if (row) row.avatar_url = ownPhoto.avatarUrl;
+}
 
 async function loadState() {
   const sentAt = Date.now();
+  const number = ++stateRequestsSent;
   try {
     const body = await api('GET', '/api/state');
     syncClock(body.server_time, sentAt, Date.now());
+    if (ownPhoto && number <= ownPhoto.before) showOwnPhoto(body);
     store.state = body;
     store.refreshError = null;
   } catch (error) {
@@ -173,10 +187,23 @@ window.addEventListener('storage', (event) => {
   if (event.newValue === SIGNED_OUT && store.me) applyMe(null, ++lastTicket);
 });
 
+/** Ids of the members who joined in this page load. */
+const joinedNow = new Set();
+
+/** True when member `id` joined in this very page load (rather than coming back to the app). */
+export function joinedInThisVisit(id) {
+  return joinedNow.has(id);
+}
+
 // A new member, or a new name, changes the leaderboard everyone sees: the public state
 // is fetched again at once (not waited for) instead of at the next timed refresh.
 export async function join(fields) {
-  const body = await meRequest(() => api('POST', '/api/join', { json: fields }));
+  const body = await meRequest(async () => {
+    const joined = await api('POST', '/api/join', { json: fields });
+    // Known before anyone hears of the new participant.
+    joinedNow.add(joined.user.id);
+    return joined;
+  });
   refreshState();
   return body;
 }
@@ -191,6 +218,25 @@ export async function updateAccount(changes) {
 
 export const saveCheckin = (date, activityIds, { keepalive = false } = {}) =>
   meRequest(() => api('PUT', `/api/checkins/${date}`, { json: { activities: activityIds }, keepalive }));
+
+/**
+ * Saves or removes the participant's profile photo. The answer is the participant's own
+ * state; their row on the leaderboard follows at once, so the new photo (or the initial)
+ * shows everywhere on the page without waiting for the next refresh.
+ */
+async function changePhoto(send) {
+  const body = await meRequest(send);
+  ownPhoto = { userId: body.user.id, avatarUrl: body.user.avatar_url, before: stateRequestsSent };
+  showOwnPhoto(store.state);
+  notify();
+  refreshState();
+  return body;
+}
+
+/** `image` is the JPEG as base64. */
+export const savePhoto = (image) => changePhoto(() => api('PUT', '/api/me/avatar', { json: { image } }));
+
+export const removePhoto = () => changePhoto(() => api('DELETE', '/api/me/avatar'));
 
 export async function signOut() {
   await api('POST', '/api/logout');

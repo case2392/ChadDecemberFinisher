@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  BASE_URL, DESKTOP, PHONE, adoptSession, at, expectOk, fetchState, hasNoSidewaysScroll, idsByTier, joinByApi,
-  launchBrowser, logByApi, openSite, resetChallenge, signInAsOrganizer,
+  BASE_URL, DESKTOP, PHONE, adoptSession, answerPhotoPromptBeforehand, at, expectOk, fetchState, hasNoSidewaysScroll,
+  idsByTier, joinByApi, launchBrowser, logByApi, openSite, resetChallenge, signInAsOrganizer,
 } from './helpers.mjs';
 
 const TODAY = '2026-12-10';
@@ -82,6 +82,7 @@ for (const [device, viewport] of VIEWPORTS) {
     test('a signed-in participant can open every view, the profile sheet and the account settings cleanly', async () => {
       const site = await openSite(browser, { now: NOW, viewport });
       await adoptSession(site.context, member);
+      await answerPhotoPromptBeforehand(site.context);
       for (const view of PARTICIPANT_VIEWS) {
         await site.goto(`/#${view}`);
         await assertPageSkeleton(site.page, `#${view} signed in`);

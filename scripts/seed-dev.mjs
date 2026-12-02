@@ -8,6 +8,11 @@
 // The dev server must run with TEST_MODE=1 (the default in .dev.vars.example): the
 // script travels through the challenge day by day with the X-Test-Now header. It
 // refuses to talk to anything that is not this computer.
+//
+// Every third participant, starting with the first, gets one of the demo profile photos
+// in tests/fixtures/avatars/, so the leaderboard shows photos and initials side by side.
+
+import { readFileSync } from 'node:fs';
 
 import { addDays, checkinsOpenInstant, diffDays, instantInZone, isValidDate, listDates } from '../src/lib/dates.js';
 
@@ -17,6 +22,9 @@ const MAX_USERS = 150;
 const DEFAULT_DAYS = 10;
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const MINUTE_MS = 60_000;
+const PHOTO_EVERY = 3;
+const PHOTOS = ['clean-256.jpg', 'clean-256-amber.jpg', 'clean-256-pine.jpg']
+  .map((file) => readFileSync(new URL(`../tests/fixtures/avatars/${file}`, import.meta.url)).toString('base64'));
 
 const FIRST_NAMES = [
   'Maya', 'Jordan', 'Priya', 'Marcus', 'Elena', 'Tyrone', 'Hannah', 'Diego', 'Aisha', 'Connor', 'Mei', 'Andre',
@@ -125,7 +133,8 @@ function buildPeople(count) {
     const last = LAST_NAMES[(index * 7 + Math.floor(index / FIRST_NAMES.length)) % LAST_NAMES.length];
     const profile = PROFILES[index] ?? RECURRING_PROFILES[index % RECURRING_PROFILES.length];
     const email = `${first}.${last}`.toLowerCase().replace(/[^a-z.]/g, '');
-    return { number: index, name: `${first} ${last[0]}.`, email: `${email}@example.com`, profile };
+    const photo = index % PHOTO_EVERY === 0 ? PHOTOS[(index / PHOTO_EVERY) % PHOTOS.length] : null;
+    return { number: index, name: `${first} ${last[0]}.`, email: `${email}@example.com`, profile, photo };
   });
 }
 
@@ -200,6 +209,10 @@ async function main() {
     const joinDay = person.profile.joinsOnDay ?? -Math.floor(random() * 6);
     const joinedAt = Math.min(instantInZone(addDays(settings.start_date, joinDay - 1), '12:00', settings.timezone) + person.number * MINUTE_MS, asOf);
     await joinOrSignIn(request, person, joinedAt);
+    if (person.photo) {
+      const uploaded = await request('PUT', '/api/me/avatar', { now: joinedAt, json: { image: person.photo } });
+      if (uploaded.status !== 200) throw new Error(describeFailure(`Adding a photo for ${person.email}`, uploaded));
+    }
 
     const plan = person.profile.twin === 'tie' ? tiePlan : planCheckins(person.profile, dates, weeks, activities, random);
     for (const [date, ids] of plan) {
@@ -217,7 +230,8 @@ async function main() {
   for (const row of leaderboard) {
     const person = people.find((entry) => entry.name === row.name);
     if (!person) continue;
-    console.log(`${String(row.rank).padStart(4)}  ${String(row.points).padStart(6)}  ${String(row.days).padStart(4)}  ${person.email.padEnd(46)} ${person.profile.key}`);
+    const photo = row.avatar_url ? ', with a photo' : '';
+    console.log(`${String(row.rank).padStart(4)}  ${String(row.points).padStart(6)}  ${String(row.days).padStart(4)}  ${person.email.padEnd(46)} ${person.profile.key}${photo}`);
   }
   console.log(`\nPIN for every seeded participant: ${PIN}`);
   console.log(`To see the challenge as it stands that evening, send this header with every request:\n  X-Test-Now: ${asOfIso}`);

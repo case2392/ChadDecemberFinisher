@@ -14,11 +14,12 @@ import {
   cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBoolean, cleanEmail, cleanGoal, cleanName,
   cleanPin, cleanSettingsPatch, cleanTier, emailKey, nameKey, parseIdList, requireKnownFields,
 } from '../lib/validate.js';
-import { adminProfile, buildChallenge, buildStats, checkinsByDate, streakContext } from '../lib/views.js';
+import { adminProfile, avatarVersions, buildChallenge, buildStats, checkinsByDate, streakContext } from '../lib/views.js';
 import { adminSettings, parseSettings, saveSettingsStatement, settingsQuery } from '../settings.js';
 import {
-  allActivitiesQuery, allUsersQuery, refreshAggregatesStatement, rescoreAllCheckinsStatement, takenField,
-  timesLoggedQuery, updateUserStatement, userCheckinsQuery, userWithRankQuery,
+  allActivitiesQuery, allUsersQuery, avatarVersionsQuery, clearAvatarStatement, refreshAggregatesStatement,
+  rescoreAllCheckinsStatement, takenField, timesLoggedQuery, updateUserStatement, userAvatarQuery, userCheckinsQuery,
+  userWithRankQuery,
 } from '../store.js';
 
 const MAX_ACTIVITIES_PER_TIER = 100;
@@ -30,15 +31,16 @@ const TAKEN_ERRORS = {
 };
 
 function overviewQueries(db) {
-  return [settingsQuery(db), allActivitiesQuery(db), allUsersQuery(db), timesLoggedQuery(db)];
+  return [settingsQuery(db), allActivitiesQuery(db), allUsersQuery(db), timesLoggedQuery(db), avatarVersionsQuery(db)];
 }
 
-function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, timesResult]) {
+function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, timesResult, avatarsResult]) {
   const settings = parseSettings(settingsResult.results);
   const activities = activitiesResult.results;
   const users = usersResult.results;
   const challenge = buildChallenge(settings, activities.filter((activity) => !activity.archived), ctx.now);
   const timesLogged = new Map(timesResult.results.map((row) => [row.id, row.times]));
+  const avatars = avatarVersions(avatarsResult.results);
   return {
     settings: adminSettings(settings),
     admin_password_source: adminPasswordSource(settings),
@@ -54,7 +56,7 @@ function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, time
       archived: activity.archived === 1,
       times_logged: timesLogged.get(activity.id) ?? 0,
     })),
-    users: rankUsers(users).map((user) => adminProfile(user, challenge, ctx.nowIso)),
+    users: rankUsers(users).map((user) => adminProfile(user, challenge, ctx.nowIso, avatars)),
   };
 }
 
@@ -278,35 +280,47 @@ export async function deleteUser(ctx, { id }) {
     ctx.db.prepare('DELETE FROM users WHERE id = ?').bind(id),
     ctx.db.prepare('DELETE FROM checkins WHERE user_id = ?').bind(id),
     ctx.db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
+    // The whole row, not just the photo: participant ids are never handed out again.
+    ctx.db.prepare('DELETE FROM avatars WHERE user_id = ?').bind(id),
   ]);
   if (writeResults[0].meta.changes === 0) throw notFound("We couldn't find that participant.");
   return ok(overview);
 }
 
-function userCheckinsBody(ctx, user, checkinRows, settings) {
+/** DELETE /api/admin/users/:id/avatar: takes a participant's photo down. They can add another. */
+export async function deleteUserAvatar(ctx, { id }) {
+  const { overview } = await writeThenOverview(ctx, [clearAvatarStatement(ctx.db, id, ctx.nowIso)]);
+  if (!overview.users.some((user) => user.id === id)) throw notFound("We couldn't find that participant.");
+  return ok(overview);
+}
+
+/** `avatarRows` are the rows of a query for this participant's photo version. */
+function userCheckinsBody(ctx, user, checkinRows, settings, avatarRows) {
   return {
-    user: adminProfile(user, streakContext(settings, ctx.now), ctx.nowIso),
+    user: adminProfile(user, streakContext(settings, ctx.now), ctx.nowIso, avatarVersions(avatarRows)),
     checkins: checkinsByDate(checkinRows, settings),
   };
 }
 
 export async function getUserCheckins(ctx, { id }) {
-  const [settingsResult, userResult, checkins] = await ctx.db.batch([
+  const [settingsResult, userResult, checkins, avatars] = await ctx.db.batch([
     settingsQuery(ctx.db),
     userWithRankQuery(ctx.db, id),
     userCheckinsQuery(ctx.db, id),
+    userAvatarQuery(ctx.db, id),
   ]);
   const user = userResult.results[0];
   if (!user) throw notFound("We couldn't find that participant.");
-  return ok(userCheckinsBody(ctx, user, checkins.results, parseSettings(settingsResult.results)));
+  return ok(userCheckinsBody(ctx, user, checkins.results, parseSettings(settingsResult.results), avatars.results));
 }
 
 export async function putUserCheckin(ctx, { id, date }) {
-  const [settingsResult, userResult, activities, checkins] = await ctx.db.batch([
+  const [settingsResult, userResult, activities, checkins, avatars] = await ctx.db.batch([
     settingsQuery(ctx.db),
     userWithRankQuery(ctx.db, id),
     allActivitiesQuery(ctx.db),
     userCheckinsQuery(ctx.db, id),
+    userAvatarQuery(ctx.db, id),
   ]);
   if (!userResult.results[0]) throw notFound("We couldn't find that participant.");
   if (!isValidDate(date)) {
@@ -322,7 +336,7 @@ export async function putUserCheckin(ctx, { id, date }) {
     { userId: id, date, requestedIds: parseActivityIds(body.activities), settings, asAdmin: true },
     { activities: activities.results, checkinRows: checkins.results },
   );
-  return ok({ ...userCheckinsBody(ctx, outcome.user, outcome.checkinRows, settings), saved: outcome.saved });
+  return ok({ ...userCheckinsBody(ctx, outcome.user, outcome.checkinRows, settings, avatars.results), saved: outcome.saved });
 }
 
 export async function recompute(ctx) {
@@ -330,7 +344,10 @@ export async function recompute(ctx) {
   return ok((await writeThenOverview(ctx, writes)).overview);
 }
 
-/** What each reset removes: every check-in and the totals built from them, or everyone who joined as well. */
+/**
+ * What each reset removes: every check-in and the totals built from them (photos stay
+ * with the people), or everyone who joined as well, with their photos.
+ */
 function resetStatements(db, scope) {
   if (scope === 'checkins') {
     return [
@@ -342,6 +359,7 @@ function resetStatements(db, scope) {
     db.prepare('DELETE FROM checkins'),
     db.prepare('DELETE FROM users'),
     db.prepare("DELETE FROM sessions WHERE kind = 'user'"),
+    db.prepare('DELETE FROM avatars'),
   ];
 }
 

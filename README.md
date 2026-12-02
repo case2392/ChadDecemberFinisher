@@ -99,7 +99,11 @@ below), and `tests/api/legacy-database.test.js` repeats the main flows there. Wa
 that file before deploying any change to a query or to the schema: the live database
 is not the one a fresh checkout creates. A third server runs on a database that was
 seeded before the newest settings (the prizes) existed, and
-`tests/api/seeded-earlier-database.test.js` checks that their defaults appear there.
+`tests/api/seeded-earlier-database.test.js` checks that their defaults appear there. A
+fourth runs on a copy of the live database as it stands when the profile photos are
+deployed (members, check-ins, the organizer's changes, schema version 1), and
+`tests/api/version-one-database.test.js` checks that the upgrade to version 2 changes
+nothing anybody sees except that photos now work.
 
 The end-to-end tests drive Chromium through the Playwright library. It is deliberately
 not a dependency of this project; install it once on the machine that runs them:
@@ -173,6 +177,13 @@ the change in the organizer panel instead (Settings, Activities). Settings added
 code later read as their default until the organizer saves them, so they need no
 migration either.
 
+**Deploying the profile photos** (schema version 2) needs no step of its own either.
+The first request after the deploy adds the `avatars` table, plus a row for each
+setting that had none yet (the prizes, on the live database), holding the default the
+site was already showing. Nothing else is touched: no activity the organizer deleted
+comes back, and every value the organizer saved stays, an emptied prize included.
+Rolling back to the version before is safe too: it ignores the new table.
+
 ### First-run checklist in the organizer panel
 
 1. Sign in at `/admin/` with `ADMIN_PASSWORD`. If the gate says the password has not
@@ -237,6 +248,17 @@ Everything below is in the organizer panel.
   the Prizes section disappears from both pages.
 - **Stopping sign-ups, or requiring a code.** Settings → "New people can join" and
   "Join code".
+- **Profile photos.** Members add, change and remove their own photo (My December →
+  tap their circle, or Account settings → Profile photo); you do nothing. A photo shows
+  on the leaderboard in place of the member's initial, so anyone who can see the
+  leaderboard can see it; the address is public like the leaderboard. To take one down,
+  Participants → their row → Edit → "Remove photo". The member can add another. Removing
+  a member removes their photo, and "Reset participants" removes all photos; "Reset
+  check-ins" leaves them. The app crops every photo to a small square before sending
+  it, and the server refuses any photo that still carries camera details (Exif, XMP or
+  IPTC, where a phone records where a picture was taken), so location data is never
+  stored. One network address can upload 100 photos an hour, enough for a whole team
+  on one Wi-Fi network to add theirs at once.
 - **Changing the activities mid-month.** Archiving hides an activity and keeps the
   points already earned for it, also for people who go on ticking other things on the
   same day. Nobody can newly log it, and a participant can no longer take it off a day
@@ -261,8 +283,8 @@ close for participants, while the organizer can still correct any day.
 ## Where the data lives, and backing it up
 
 All data is in the D1 database `december-finisher` (its id is in `wrangler.jsonc`):
-settings, activities, participants (with PIN hashes, never PINs), check-ins and
-sessions.
+settings, activities, participants (with PIN hashes, never PINs), check-ins,
+sessions, and profile photos (`avatars`, at most 100 KB each, stored as text).
 
 The live database was created by an earlier version of the site and keeps what that
 version made and nothing uses any more: two tables, `uploads` and `upload_chunks`, and
@@ -357,6 +379,11 @@ database rows read and 100,000 rows written. They start again at 00:00 UTC, whic
   the end of the month.
 - *Rows written.* About five for each saved tick. "Recalculate totals" and a change of
   points rewrite the check-ins whose score changes, and one row per participant.
+- *Profile photos.* Every page that lists people reads one more row for each member who
+  has (or once had) a photo, never the photo itself. A photo is fetched once per device
+  and then kept by the browser until it changes, so photos add little to the requests.
+  Stored, they take up to about 140 KB each: a few MB for a team, far inside D1's
+  storage.
 
 Running out has not been seen on this site. By the plan's terms, Cloudflare answers
 every request with an error page of its own once the requests are used up, and every

@@ -394,7 +394,29 @@ main:focus { outline: 0; }
   background: var(--ember); color: var(--ink-800);
   font: 800 27px/1 var(--font-display); text-transform: uppercase;
 }
+/* A profile photo fills its member's circle. The initial stays underneath: it shows while
+   the photo loads, and again if the photo cannot be loaded. A circle with a ring keeps
+   it, with the photo inside. Nothing here touches a circle without a photo. */
+.has-photo { position: relative; }
+.avatar-photo {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  border-radius: 50%; object-fit: cover;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
 .ident-text { flex: 1; min-width: 0; }
+/* On My December the circle is the button for adding or changing the photo, marked by a
+   small camera in the corner, set like the rank badge of the podium. */
+.avatar-btn { position: relative; flex: none; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; }
+.avatar-cam {
+  position: absolute; right: -5px; bottom: -3px; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--text); color: var(--ink-950);
+  box-shadow: 0 0 0 2px var(--ink-950);
+  transition: background-color 0.12s var(--ease);
+}
+.avatar-cam .ic { width: 13px; height: 13px; }
+.avatar-btn:hover .avatar-cam { background: var(--ember); }
+.avatar-btn:active .avatar-cam { background: var(--ember-lo); }
 .ident-text strong { display: block; font-size: 17px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .ident-text span { display: block; font-size: 14px; line-height: 1.3; color: var(--text-2); overflow-wrap: anywhere; }
 .view-me .stats, .view-today .stats, .sheet .stats { margin-top: 0; border-top: var(--hairline); }
@@ -464,6 +486,11 @@ button.day:focus-visible { outline-offset: 5px; }
 .account .form { margin-top: 6px; }
 .account-sub { margin-top: 6px; padding-top: 16px; border-top: var(--hairline); font: 800 20px/1 var(--font-display); text-transform: uppercase; letter-spacing: 0.02em; }
 .account .btn { justify-self: start; }
+.photo-row { margin-top: 6px; }
+.photo-row-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+.photo-row-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.photo-row .notice { margin-top: 10px; }
+.account .photo-row + .form { margin-top: 18px; }
 .counter { float: right; font-variant-numeric: tabular-nums; }
 
 /* ============================================================ 4. TODAY */
@@ -687,6 +714,7 @@ button.act.is-on:active { background: var(--tier-wash); }
 .pod-1 .pod-block b { font-size: 56px; }
 .pod-1 .pod-block small { color: var(--on-dark-2); }
 .pod-1 .pod-avatar { width: 52px; height: 52px; font-size: 26px; }
+.pod-avatar .avatar-photo { inset: 2.5px; width: calc(100% - 5px); height: calc(100% - 5px); }
 .pod-block.is-long b { font-size: 30px; }
 .pod-1 .pod-block.is-long b { font-size: 40px; }
 /* A first place that is shared also stands in the narrower side columns: on a small
@@ -741,6 +769,7 @@ button.rank:focus-visible { outline-offset: -3px; }
   background: var(--ink-800); box-shadow: inset 0 0 0 1.5px var(--ink-500);
   font: 800 15px/1 var(--font-display); text-transform: uppercase; color: var(--text);
 }
+.rank-mini .avatar-photo { inset: 1.5px; width: calc(100% - 3px); height: calc(100% - 3px); }
 .you {
   padding: 3px 6px 2px; border-radius: 4px; background: var(--ember); color: var(--ink-800); flex: none;
   font: 800 11.5px/1 var(--font-display); letter-spacing: 0.14em; text-indent: 0.08em; text-transform: uppercase; font-style: normal;
@@ -811,6 +840,65 @@ button.rank:focus-visible { outline-offset: -3px; }
 .sheet-retry { margin-top: 14px; }
 .iconbtn { width: 48px; height: 48px; margin-right: -12px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px; background: none; color: var(--text-2); }
 .iconbtn:hover { color: var(--text); }
+
+/* ---------- profile photo: the crop screen and the one-time question ---------- */
+.photo-sheet .sheet-body, .prompt-sheet .sheet-body { padding-top: 18px; }
+.photo-title, .prompt-title { font: 800 30px/0.95 var(--font-display); text-transform: uppercase; letter-spacing: 0.01em; text-wrap: balance; }
+.photo-lead { margin-top: 6px; font-size: 14.5px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+.photo-lead:empty, .photo-status:empty { display: none; }
+.photo-status .notice { margin-top: 14px; }
+/* The stage is the square that is saved; the circle in it is what everyone will see, and
+   the corners outside the circle are dimmed. It never scrolls or zooms the page. */
+/* The stage is as large as fits with everything else in the sheet in view; with a
+   message shown it makes room for it, down to a size still easy to drag on. */
+.photo-sheet { max-height: min(94vh, 94dvh); }
+.crop { --stage: min(100%, 360px, max(200px, calc(94vh - 330px)), max(200px, calc(94dvh - 330px))); margin-top: 14px; }
+.photo-sheet.has-alert .crop { --stage: min(100%, 360px, max(200px, calc(94vh - 450px)), max(200px, calc(94dvh - 450px))); }
+.crop-stage {
+  position: relative; width: var(--stage); aspect-ratio: 1; margin: 0 auto; overflow: hidden;
+  border-radius: var(--r-md); background: var(--text);
+  touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.crop-stage:active { cursor: grabbing; }
+.crop-stage:focus-visible { outline-offset: 3px; }
+.crop-stage.is-busy { cursor: progress; }
+.crop-canvas { display: block; width: 100%; height: 100%; }
+.crop-ring {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--ink-800), 0 0 0 999px var(--scrim);
+}
+.crop-zoom-row { display: flex; align-items: center; gap: 2px; width: var(--stage); margin: 6px auto 0; }
+.crop-zoom-row .iconbtn { margin: 0; }
+.crop-zoom-row .iconbtn:disabled { color: var(--ink-500); }
+/* The slider: a hairline track that fills with cobalt as it zooms, and a cobalt knob. */
+.crop-zoom {
+  --fill: 0%;
+  flex: 1; min-width: 0; height: 48px; margin: 0; padding: 0; background: none;
+  font-size: 16px; -webkit-appearance: none; appearance: none; cursor: pointer;
+}
+.crop-zoom::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ember) var(--fill), var(--ink-600) var(--fill)); }
+.crop-zoom::-moz-range-track { height: 4px; border-radius: 2px; background: var(--ink-600); }
+.crop-zoom::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--ember); }
+.crop-zoom::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 26px; height: 26px; margin-top: -11px; border: 0; border-radius: 50%;
+  background: var(--ember); box-shadow: 0 0 0 3px var(--ink-950);
+}
+.crop-zoom::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--ember); box-shadow: 0 0 0 3px var(--ink-950); }
+.crop-zoom:focus-visible { outline: 0; }
+.crop-zoom:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--ink-950), 0 0 0 6px var(--ember); }
+.crop-zoom:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--ink-950), 0 0 0 6px var(--ember); }
+.crop-zoom:disabled { cursor: default; opacity: 0.5; }
+.photo-sheet .sheet-body > .notice { margin-top: 12px; }
+.photo-actions { margin-top: 16px; display: grid; gap: 10px; }
+.photo-actions-row { display: flex; gap: 10px; }
+.photo-actions-row .btn { flex: 1 1 auto; }
+.photo-actions .btn-ghost:disabled { opacity: 0.5; }
+
+.prompt-sheet:focus { outline: 0; }
+.prompt-head { display: flex; align-items: center; gap: 16px; }
+.prompt-art { position: relative; flex: none; }
+.prompt-text { margin-top: 6px; font-size: 15px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+.prompt-actions { margin-top: 20px; display: grid; gap: 10px; }
 
 /* ============================================================ 6. RULES */
 .view-rules .why { margin-top: 14px; }
@@ -904,6 +992,8 @@ button.rank:focus-visible { outline-offset: -3px; }
   .toasts { bottom: 28px; }
   .sheet { inset: 0; margin: auto; height: fit-content; border-top: 0; border-radius: 18px; box-shadow: var(--shadow); }
   .sheet-body { padding-bottom: 28px; }
+  .photo-sheet { max-width: 480px; }
+  .prompt-sheet { max-width: 440px; }
 
   /* Hero beside the leaderboard; the hero column stays put while a long board scrolls.
      It sticks below the masthead when the window is tall enough to show all of it, and

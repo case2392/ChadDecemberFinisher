@@ -58,8 +58,8 @@ describe('the leaderboard', () => {
   test('each row has exactly the public fields', async () => {
     const [first] = (await getState(DEC_10_EVENING)).leaderboard;
     assert.deepEqual(first, {
-      rank: 1, id: people.Ann.id, name: people.Ann.name, goal: '', points: 9, days: 3, streak: 3, best_streak: 3,
-      logged_today: true, joined_at: at('2026-12-05'),
+      rank: 1, id: people.Ann.id, name: people.Ann.name, avatar_url: null, goal: '', points: 9, days: 3, streak: 3,
+      best_streak: 3, logged_today: true, joined_at: at('2026-12-05'),
     });
   });
 
@@ -127,8 +127,8 @@ describe('public profiles', () => {
     assert.deepEqual(profile, {
       ok: true,
       user: {
-        id: people.Dee.id, name: people.Dee.name, goal: '', points: 6, days: 2, streak: 0, best_streak: 2, rank: 2,
-        joined_at: at('2026-12-05'),
+        id: people.Dee.id, name: people.Dee.name, avatar_url: null, goal: '', points: 6, days: 2, streak: 0,
+        best_streak: 2, rank: 2, joined_at: at('2026-12-05'),
       },
       days: {
         '2026-12-07': { points: 3, daily: 2, extras: 0 },

@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  BASE_URL, CHECKINS_OPEN, DEFAULT_PIN, DESKTOP, KICKOFF, addMinutes, adoptSession, at, fetchMe, fetchState, idsByTier,
-  joinByApi, launchBrowser, openSite, readTicker, resetChallenge, runClock, signInAsOrganizer, waitUntilSaved,
+  BASE_URL, CHECKINS_OPEN, DEFAULT_PIN, DESKTOP, KICKOFF, addMinutes, adoptSession, answerPhotoPromptBeforehand, at,
+  fetchMe, fetchState, idsByTier, joinByApi, launchBrowser, openSite, readTicker, resetChallenge, runClock,
+  signInAsOrganizer, waitUntilSaved,
 } from './helpers.mjs';
 
 const BEFORE_OPENING = addMinutes(CHECKINS_OPEN, -1);
@@ -45,6 +46,7 @@ describe('the first day, as one new participant lives it', () => {
 
   before(async () => {
     site = await openSite(browser, { now: BEFORE_OPENING });
+    await answerPhotoPromptBeforehand(site.context);
   });
   after(() => site.context.close());
 
@@ -177,6 +179,7 @@ describe('a page that is open when a moment passes', () => {
     const person = await joinByApi({ name: 'Waiting Wren', now: BEFORE_OPENING });
     const site = await openSite(browser);
     await adoptSession(site.context, person);
+    await answerPhotoPromptBeforehand(site.context);
     await runClock(site.context, new Date(Date.parse(CHECKINS_OPEN) - 4000).toISOString());
     await site.goto('/#today');
     assert.equal(await site.page.locator('.view-today .act.is-preview').count(), state.activities.length);

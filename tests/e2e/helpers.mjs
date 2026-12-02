@@ -243,3 +243,20 @@ export function hasNoSidewaysScroll(page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 }
 
+/**
+ * Makes a browser one on which every member has already answered the one-time "Add a
+ * profile photo?" question, as on the phone of someone who has used the app before.
+ * Tests about other things call it for a context in which members sign in, so the
+ * question never opens over the page they are driving. (The app remembers the answer in
+ * localStorage under "df:photo-prompt:<member id>"; this makes every such key read as
+ * answered.) Call it before the page loads.
+ */
+export async function answerPhotoPromptBeforehand(context) {
+  await context.addInitScript(() => {
+    const getItem = Storage.prototype.getItem;
+    Storage.prototype.getItem = function getItemAnswered(key) {
+      const value = getItem.call(this, key);
+      return value === null && String(key).startsWith('df:photo-prompt:') ? 'asked' : value;
+    };
+  });
+}

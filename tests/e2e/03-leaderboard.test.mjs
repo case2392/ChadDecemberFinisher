@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  adoptSession, at, fetchState, hasNoSidewaysScroll, idsByTier, joinByApi, launchBrowser, logByApi, openSite,
-  resetChallenge,
+  adoptSession, answerPhotoPromptBeforehand, at, fetchState, hasNoSidewaysScroll, idsByTier, joinByApi,
+  launchBrowser, logByApi, openSite, resetChallenge,
 } from './helpers.mjs';
 
 const TODAY = '2026-12-10';
@@ -187,6 +187,7 @@ describe('two participants', () => {
   test('a signed-in participant finds their own row highlighted', async () => {
     const mine = await openSite(browser, { now: EVENING });
     await adoptSession(mine.context, people.Ava);
+    await answerPhotoPromptBeforehand(mine.context);
     await mine.goto('/#board');
     const rows = await readRows(mine.page);
     assert.deepEqual(rows.map((row) => [row.name, row.isYou]), [['Ben Board', false], ['Ava Board', true]]);
@@ -268,6 +269,7 @@ describe('a fuller board', () => {
   test('"Jump to me" brings a signed-in participant to their own row', async () => {
     const site = await openSite(browser, { now: EVENING });
     await adoptSession(site.context, people.Ida);
+    await answerPhotoPromptBeforehand(site.context);
     await site.goto('/#board');
     const { page } = site;
     await page.getByRole('searchbox', { name: 'Find a name' }).fill('ben');
@@ -399,7 +401,7 @@ describe('the profile sheet, going back and the keyboard', () => {
     await page.locator('dialog.sheet[open] .cal').waitFor();
     await changeScoreAndRefresh(people.Ida, 3);
     await page.keyboard.press('Escape');
-    await page.locator('dialog.sheet:not([open])').waitFor({ state: 'attached' });
+    await page.locator('dialog.sheet[open]').waitFor({ state: 'detached' });
     await page.waitForFunction((id) => document.activeElement?.dataset.userId === String(id), people.Ida.id);
     site.watch.assertClean();
   });

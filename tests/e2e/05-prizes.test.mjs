@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  DESKTOP, PHONE, adoptSession, at, expectOk, fetchState, hasNoSidewaysScroll, joinByApi, launchBrowser, openSite,
-  resetChallenge, signInAsOrganizer,
+  DESKTOP, PHONE, adoptSession, answerPhotoPromptBeforehand, at, expectOk, fetchState, hasNoSidewaysScroll,
+  joinByApi, launchBrowser, openSite, resetChallenge, signInAsOrganizer,
 } from './helpers.mjs';
 
 const NOW = at('2026-12-10', '09:00');
@@ -80,6 +80,7 @@ describe('with the prizes a new challenge starts with', () => {
         for (const [, prize] of expected) assert.notEqual(prize, '', 'this test needs three default prizes');
         const site = await openSite(browser, { now: NOW, viewport });
         if (who !== 'a visitor') await adoptSession(site.context, member);
+        if (who !== 'a visitor') await answerPhotoPromptBeforehand(site.context);
         const { page } = site;
 
         for (const [name, path, view] of VIEWS) {
@@ -186,6 +187,7 @@ describe('with prizes the organizer typed', () => {
     for (const [viewport, who] of [PHONE, DESKTOP].flatMap((size) => [[size, 'a visitor'], [size, 'a signed-in participant']])) {
       const site = await openSite(browser, { now: NOW, viewport });
       if (who !== 'a visitor') await adoptSession(site.context, member);
+      if (who !== 'a visitor') await answerPhotoPromptBeforehand(site.context);
       const { page } = site;
       for (const [name, path, view] of VIEWS) {
         await site.goto(path);

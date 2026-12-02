@@ -25,8 +25,8 @@ const findUser = (body, id) => body.users.find((user) => user.id === id);
 
 const OVERVIEW_KEYS = ['activities', 'admin_password_source', 'ok', 'phase', 'scoring', 'settings', 'stats', 'users'];
 const ADMIN_USER_KEYS = [
-  'best_streak', 'days', 'email', 'goal', 'id', 'joined_at', 'last_active_at', 'last_date', 'locked', 'name', 'points',
-  'rank', 'streak',
+  'avatar_url', 'best_streak', 'days', 'email', 'goal', 'id', 'joined_at', 'last_active_at', 'last_date', 'locked', 'name',
+  'points', 'rank', 'streak',
 ];
 
 describe('organizer sign-in', () => {
@@ -35,7 +35,8 @@ describe('organizer sign-in', () => {
     const routes = [
       ['GET', '/api/admin/overview'], ['PUT', '/api/admin/settings'], ['POST', '/api/admin/activities'],
       ['PUT', '/api/admin/activities/order'], ['PATCH', '/api/admin/activities/1'], ['DELETE', '/api/admin/activities/1'],
-      ['PATCH', '/api/admin/users/1'], ['DELETE', '/api/admin/users/1'], ['GET', '/api/admin/users/1/checkins'],
+      ['PATCH', '/api/admin/users/1'], ['DELETE', '/api/admin/users/1'], ['DELETE', '/api/admin/users/1/avatar'],
+      ['GET', '/api/admin/users/1/checkins'],
       ['PUT', '/api/admin/users/1/checkins/2026-12-10'], ['GET', '/api/admin/export?type=leaderboard'],
       ['POST', '/api/admin/recompute'], ['POST', '/api/admin/reset'], ['PUT', '/api/admin/password'],
       ['GET', '/api/admin/anything-else'], ['DELETE', '/api/admin/anything-else/1'],
@@ -108,9 +109,9 @@ describe('the overview', () => {
     const user = findUser(body, person.id);
     assert.deepEqual(Object.keys(user).sort(), ADMIN_USER_KEYS);
     assert.deepEqual(user, {
-      id: person.id, name: person.name, email: person.email, goal: '', points: 6, days: 1, streak: 1, best_streak: 1,
-      rank: user.rank, last_date: '2026-12-09', joined_at: at('2026-12-09'), last_active_at: at('2026-12-09'),
-      locked: false,
+      id: person.id, name: person.name, avatar_url: null, email: person.email, goal: '', points: 6, days: 1, streak: 1,
+      best_streak: 1, rank: user.rank, last_date: '2026-12-09', joined_at: at('2026-12-09'),
+      last_active_at: at('2026-12-09'), locked: false,
     });
     assert.deepEqual(body.users.map((entry) => entry.id), state.leaderboard.map((row) => row.id), 'leaderboard order');
     assert.deepEqual(body.users.map((entry) => entry.rank), state.leaderboard.map((row) => row.rank));

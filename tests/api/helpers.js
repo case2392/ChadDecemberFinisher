@@ -3,8 +3,8 @@
 //
 // The tests talk to a real `wrangler dev` (see scripts/run-api-tests.mjs), never to the
 // real date: every request carries X-Test-Now. All of them use the server at BASE_URL,
-// except legacy-database.test.js and seeded-earlier-database.test.js, which each have
-// another one to themselves.
+// except legacy-database.test.js, seeded-earlier-database.test.js and
+// version-one-database.test.js, which each have another one to themselves.
 
 import assert from 'node:assert/strict';
 import { after, before } from 'node:test';

@@ -7,8 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  ADMIN_PASSWORD, BASE_URL, Client, DESKTOP, adoptSession, at, expectOk, fetchState, hasNoSidewaysScroll, idsByTier,
-  joinByApi, launchBrowser, logByApi, openSite, resetChallenge,
+  ADMIN_PASSWORD, BASE_URL, Client, DESKTOP, adoptSession, answerPhotoPromptBeforehand, at, expectOk, fetchState,
+  hasNoSidewaysScroll, idsByTier, joinByApi, launchBrowser, logByApi, openSite, resetChallenge,
 } from './helpers.mjs';
 
 const TODAY = '2026-12-10';
@@ -170,6 +170,7 @@ describe('participants', () => {
     await focusLandsOn(`participant-${people.Mia.id}-pin`);
 
     const phone = await openSite(browser, { now: NOW });
+    await answerPhotoPromptBeforehand(phone.context);
     await phone.goto('/#me');
     const signIn = async (pin) => {
       await phone.page.locator('#signin-email').fill(people.Mia.email);
@@ -277,6 +278,7 @@ describe('activities', () => {
     const lastWeekly = state.activities.find((activity) => activity.id === ids.weekly.at(-1));
     const phone = await openSite(browser, { now: NOW });
     await adoptSession(phone.context, people.Zoe);
+    await answerPhotoPromptBeforehand(phone.context);
     await phone.goto('/#today');
     const dailyRows = await phone.page.locator('.tier-daily button.act').evaluateAll((rows) => rows.map((row) => ({
       label: row.querySelector('.act-label').dataset.label, points: row.querySelector('.act-pts').textContent,

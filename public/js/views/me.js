@@ -2,8 +2,9 @@
 // screen a person lands on straight after joining, so with nothing logged yet it reads
 // as a welcome rather than an empty report.
 
+import { avatar, cameraBadge } from '../avatar.js';
 import { buildCalendar, heatLevel } from '../calendar.js';
-import { el, fill, icon, initialOf } from '../dom.js';
+import { el, fill, icon } from '../dom.js';
 import { refitOnResize } from '../fit.js';
 import {
   EMAIL_INPUT, createField, createFormAlert, digitsOnly, isValidPin, looksLikeEmail, pinInput, showServerError, withBusyButton,
@@ -13,7 +14,7 @@ import {
 } from '../format.js';
 import { buildStartLine, fitStartLine } from '../startline.js';
 import { statTiles } from '../stats.js';
-import { store, updateAccount } from '../store.js';
+import { removePhoto, store, updateAccount } from '../store.js';
 import { toast } from '../toast.js';
 
 const GOAL_MAX_LENGTH = 140;
@@ -54,10 +55,17 @@ function statusLine(me, { phase }) {
   return line('nudge', `${plural(missed, 'missed day')} since you started`, ' — jump back in, every day you log counts.');
 }
 
-export function createMeView({ navigate, signOut }) {
+export function createMeView({ navigate, signOut, choosePhoto }) {
   const title = el('h1', { class: 'page-title' });
   const dayChip = el('span', { class: 'daychip' });
-  const identSlot = el('div', {});
+  // The identity bar is built once and kept, so a refresh never takes focus from its buttons.
+  const photoButton = el('button', { class: 'avatar-btn', type: 'button', onclick: () => choosePhoto() });
+  const identName = el('strong');
+  const identEmail = el('span');
+  const ident = el('div', { class: 'ident' },
+    photoButton,
+    el('div', { class: 'ident-text' }, identName, identEmail),
+    el('button', { class: 'btn btn-ghost btn-compact', type: 'button', onclick: signOut }, 'Sign out'));
   const statsSlot = el('div', {});
   const calendarSlot = el('div', {});
   const detailSlot = el('div', { 'aria-live': 'polite' });
@@ -67,7 +75,7 @@ export function createMeView({ navigate, signOut }) {
 
   const root = el('div', { class: 'view view-me' },
     el('header', { class: 'page-head' }, title, dayChip),
-    identSlot, statsSlot, calendarSlot, detailSlot, statusSlot, ctaSlot,
+    ident, statsSlot, calendarSlot, detailSlot, statusSlot, ctaSlot,
     account.toggle, account.panel);
 
   let pickedDate = null;
@@ -83,15 +91,15 @@ export function createMeView({ navigate, signOut }) {
     dayChip.textContent = challengeDayLabel(state);
   }
 
+  /** The circle is the button that adds or changes the photo; a small camera says so. */
   function renderIdentity({ user }) {
-    // Redrawn only when it changes, so a background refresh does not take focus from "Sign out".
-    const key = JSON.stringify([user.name, user.email]);
+    const key = JSON.stringify([user.name, user.email, user.avatar_url]);
     if (key === identityKey) return;
     identityKey = key;
-    fill(identSlot, el('div', { class: 'ident' },
-      el('span', { class: 'avatar', 'aria-hidden': 'true' }, initialOf(user.name)),
-      el('div', { class: 'ident-text' }, el('strong', {}, user.name), el('span', {}, breakableEmail(user.email))),
-      el('button', { class: 'btn btn-ghost btn-compact', type: 'button', onclick: signOut }, 'Sign out')));
+    photoButton.setAttribute('aria-label', user.avatar_url ? 'Change your profile photo' : 'Add a profile photo');
+    fill(photoButton, avatar(user, { 'aria-hidden': 'true' }), cameraBadge());
+    identName.textContent = user.name;
+    fill(identEmail, breakableEmail(user.email));
   }
 
   function renderStats({ user }, { phase }) {
@@ -195,6 +203,37 @@ export function createMeView({ navigate, signOut }) {
   // ---------------------------------------------------------------- account settings
 
   function buildAccount() {
+    const photoLabel = el('span', { class: 'photo-row-label', id: 'account-photo-label' }, 'Profile photo');
+    const photoChange = el('button', { class: 'btn btn-ghost btn-compact', type: 'button', onclick: () => choosePhoto() });
+    const photoRemove = el('button', { class: 'btn btn-ghost btn-compact', type: 'button' }, 'Remove photo');
+    const photoHint = el('p', { class: 'hint' });
+    const photoAlert = createFormAlert();
+    const photoRow = el('div', { class: 'photo-row', role: 'group', 'aria-labelledby': 'account-photo-label' },
+      photoLabel, el('div', { class: 'photo-row-actions' }, photoChange, photoRemove), photoAlert.root, photoHint);
+
+    function renderPhoto(user) {
+      const hasPhoto = user.avatar_url !== null;
+      photoChange.textContent = hasPhoto ? 'Change photo' : 'Add photo';
+      photoRemove.hidden = !hasPhoto;
+      photoHint.textContent = hasPhoto
+        ? 'Your photo shows on the leaderboard in place of your initial.'
+        : 'Add one to show on the leaderboard in place of your initial.';
+    }
+
+    photoRemove.addEventListener('click', () => {
+      photoAlert.clear();
+      withBusyButton(photoRemove, async () => {
+        try {
+          await removePhoto();
+          toast('Your photo is removed.');
+          // The Remove button has gone with the photo; continue from the one that adds a new one.
+          photoChange.focus();
+        } catch (error) {
+          photoAlert.show(error.message);
+        }
+      });
+    });
+
     const name = createField({
       id: 'account-name', label: 'Display name', hint: 'Shown on the leaderboard.',
       input: { type: 'text', autocomplete: 'name', maxlength: 30, required: true },
@@ -228,7 +267,7 @@ export function createMeView({ navigate, signOut }) {
       currentPin.root, el('div', { class: 'field-row' }, newPin.root, confirmPin.root), pinAlert.root, pinSave);
 
     const panel = el('div', { class: 'account', id: 'account-panel', hidden: true },
-      profileForm, el('h2', { class: 'account-sub' }, 'Change PIN'), pinForm);
+      photoRow, profileForm, el('h2', { class: 'account-sub' }, 'Change PIN'), pinForm);
     const toggle = el('button', { class: 'disclose', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'account-panel' },
       el('span', {}, 'Account settings'), icon('chev'));
 
@@ -245,6 +284,7 @@ export function createMeView({ navigate, signOut }) {
         fillFromUser(store.me.user);
         profileAlert.clear();
         pinAlert.clear();
+        photoAlert.clear();
       }
       panel.hidden = !opening;
       toggle.setAttribute('aria-expanded', String(opening));
@@ -312,7 +352,7 @@ export function createMeView({ navigate, signOut }) {
       });
     });
 
-    return { toggle, panel };
+    return { toggle, panel, renderPhoto };
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -322,6 +362,7 @@ export function createMeView({ navigate, signOut }) {
     if (pickedDate && state.phase.editable_dates.includes(pickedDate)) pickedDate = null;
     renderHead(state);
     renderIdentity(me);
+    account.renderPhoto(me.user);
     renderStats(me, state);
     renderCalendar(me, state);
     renderDetail(me, state);

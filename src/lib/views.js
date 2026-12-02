@@ -17,6 +17,21 @@ export function buildChallenge(settings, activeActivities, nowMs) {
   };
 }
 
+/** user id → version of their profile photo, from the rows of an avatar versions query. */
+export function avatarVersions(rows) {
+  return new Map(rows.map((row) => [row.user_id, row.version]));
+}
+
+/**
+ * `avatar_url` of every shape a participant is drawn from: the address of their photo,
+ * or null without one. The version makes a new photo a new address, so the photo can
+ * be cached for good (see getAvatar in src/routes/public.js).
+ */
+export function avatarUrl(userId, versions) {
+  const version = versions.get(userId);
+  return version === undefined ? null : `/api/avatars/${userId}?v=${version}`;
+}
+
 /** Just the streak anchor, for shapes that need nothing else from the phase. */
 export function streakContext(settings, nowMs) {
   return { anchor: streakAnchor(dateInZone(nowMs, settings.timezone), settings.end_date) };
@@ -43,13 +58,15 @@ export function buildStats(users, today) {
 
 /**
  * Ranked public leaderboard rows. Deliberately built field by field: no email, no PIN
- * material. `points` is the score, as everywhere in the API.
+ * material. `points` is the score, as everywhere in the API. `avatars` here and below
+ * is the map from avatarVersions.
  */
-export function buildLeaderboard(users, { phase, anchor }) {
+export function buildLeaderboard(users, { phase, anchor }, avatars) {
   return rankUsers(users).map((user) => ({
     rank: user.rank,
     id: user.id,
     name: user.name,
+    avatar_url: avatarUrl(user.id, avatars),
     goal: user.goal,
     points: user.points,
     days: user.days,
@@ -60,10 +77,11 @@ export function buildLeaderboard(users, { phase, anchor }) {
   }));
 }
 
-export function publicProfile(user, { anchor }) {
+export function publicProfile(user, { anchor }, avatars) {
   return {
     id: user.id,
     name: user.name,
+    avatar_url: avatarUrl(user.id, avatars),
     goal: user.goal,
     points: user.points,
     days: user.days,
@@ -75,10 +93,11 @@ export function publicProfile(user, { anchor }) {
 }
 
 /** A participant's view of their own account: the only non-admin shape that carries an email. */
-export function ownProfile(user, { anchor }) {
+export function ownProfile(user, { anchor }, avatars) {
   return {
     id: user.id,
     name: user.name,
+    avatar_url: avatarUrl(user.id, avatars),
     email: user.email,
     goal: user.goal,
     joined_at: user.created_at,
@@ -90,10 +109,11 @@ export function ownProfile(user, { anchor }) {
   };
 }
 
-export function adminProfile(user, { anchor }, nowIso) {
+export function adminProfile(user, { anchor }, nowIso, avatars) {
   return {
     id: user.id,
     name: user.name,
+    avatar_url: avatarUrl(user.id, avatars),
     email: user.email,
     goal: user.goal,
     points: user.points,

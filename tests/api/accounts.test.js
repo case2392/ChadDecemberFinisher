@@ -14,7 +14,7 @@ const NOW = at('2026-12-10');
 const DAY_MINUTES = 24 * 60;
 
 const ME_KEYS = ['checkins', 'ok', 'user'];
-const USER_KEYS = ['best_streak', 'days', 'email', 'goal', 'id', 'joined_at', 'name', 'points', 'rank', 'streak'];
+const USER_KEYS = ['avatar_url', 'best_streak', 'days', 'email', 'goal', 'id', 'joined_at', 'name', 'points', 'rank', 'streak'];
 
 async function setSettings(changes) {
   expectOk(await challenge.admin.put('/api/admin/settings', changes));
@@ -35,8 +35,8 @@ describe('joining', () => {
     assert.deepEqual(Object.keys(body).sort(), ME_KEYS);
     assert.deepEqual(Object.keys(body.user).sort(), USER_KEYS);
     assert.deepEqual(body.user, {
-      id: body.user.id, name: person.name, email: person.email, goal: '', joined_at: NOW, points: 0, days: 0,
-      streak: 0, best_streak: 0, rank: body.user.rank,
+      id: body.user.id, name: person.name, avatar_url: null, email: person.email, goal: '', joined_at: NOW, points: 0,
+      days: 0, streak: 0, best_streak: 0, rank: body.user.rank,
     });
     assert.deepEqual(body.checkins, {});
 

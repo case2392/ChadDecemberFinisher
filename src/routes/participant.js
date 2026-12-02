@@ -1,4 +1,4 @@
-// Joining, signing in and out, the participant's own profile and daily check-ins.
+// Joining, signing in and out, the participant's own profile and photo, and daily check-ins.
 
 import {
   assertLiveSession, assertPin, endSession, enforceRateLimit, expiredCookie, hashForStorage, prepareSession,
@@ -6,16 +6,17 @@ import {
 } from '../auth.js';
 import { assertParticipantMayEdit, saveCheckin } from '../checkins.js';
 import { HttpError, badRequest, conflict, ok, readJsonObject, unauthenticated } from '../http.js';
+import { AVATAR_FIELD, AVATAR_REQUEST_BYTES, cleanAvatarImage } from '../lib/avatar.js';
 import { parseActivityIds } from '../lib/checkin.js';
 import { computePhase, isValidDate } from '../lib/dates.js';
 import {
   cleanEmail, cleanGoal, cleanJoinCode, cleanName, cleanPin, emailKey, joinCodesMatch, nameKey, requireKnownFields,
 } from '../lib/validate.js';
-import { checkinsByDate, ownProfile, streakContext } from '../lib/views.js';
+import { avatarVersions, checkinsByDate, ownProfile, streakContext } from '../lib/views.js';
 import { parseSettings, settingsQuery } from '../settings.js';
 import {
-  allActivitiesQuery, sessionCheckinsQuery, sessionUserQuery, takenField, updateUserStatement, userCheckinsQuery,
-  userWithRankQuery,
+  allActivitiesQuery, clearAvatarStatement, saveAvatarStatement, sessionAvatarQuery, sessionCheckinsQuery,
+  sessionUserQuery, takenField, updateUserStatement, userAvatarQuery, userCheckinsQuery, userWithRankQuery,
 } from '../store.js';
 
 const TAKEN_ERRORS = {
@@ -33,24 +34,27 @@ const EDIT_TAKEN_ERRORS = {
     new HttpError(409, 'email_taken', 'That email belongs to another account. Use a different one.', { field: 'email' }),
 };
 
-/** The body shared by /api/me and every route that returns the participant's own state. */
-function meBody(ctx, user, checkinRows, settings) {
+/**
+ * The body shared by /api/me and every route that returns the participant's own state.
+ * `avatarRows` are the rows of a query for this participant's photo version.
+ */
+function meBody(ctx, user, checkinRows, settings, avatarRows) {
   return {
-    user: ownProfile(user, streakContext(settings, ctx.now)),
+    user: ownProfile(user, streakContext(settings, ctx.now), avatarVersions(avatarRows)),
     checkins: checkinsByDate(checkinRows, settings),
   };
 }
 
-/** The three reads behind a /api/me body, to append to a batch of writes. */
+/** The four reads behind a /api/me body, to append to a batch of writes. */
 function meQueries(db, userId) {
-  return [userWithRankQuery(db, userId), userCheckinsQuery(db, userId), settingsQuery(db)];
+  return [userWithRankQuery(db, userId), userCheckinsQuery(db, userId), settingsQuery(db), userAvatarQuery(db, userId)];
 }
 
-/** Builds the /api/me body from the last three results of a batch that ended with `meQueries`. */
+/** Builds the /api/me body from the last four results of a batch that ended with `meQueries`. */
 function meBodyFromBatch(ctx, results) {
-  const [users, checkins, settings] = results.slice(-3).map((result) => result.results);
+  const [users, checkins, settings, avatars] = results.slice(-4).map((result) => result.results);
   if (!users[0]) throw unauthenticated();
-  return meBody(ctx, users[0], checkins, parseSettings(settings));
+  return meBody(ctx, users[0], checkins, parseSettings(settings), avatars);
 }
 
 function assertJoinAllowed(settings, joinCode) {
@@ -112,7 +116,8 @@ export async function join(ctx) {
 
   const session = await prepareSession(ctx, 'user');
   const [, created] = await ctx.db.batch([session.insertStatement(userId), userWithRankQuery(ctx.db, userId)]);
-  return ok(meBody(ctx, created.results[0], [], settings), { status: 201, cookies: [session.cookie] });
+  // Someone who has only just joined has no check-ins and no photo yet.
+  return ok(meBody(ctx, created.results[0], [], settings, []), { status: 201, cookies: [session.cookie] });
 }
 
 export async function login(ctx) {
@@ -146,14 +151,15 @@ export async function logout(ctx) {
 export async function getMe(ctx) {
   const tokenHash = await sessionTokenHash(ctx, 'user');
   if (!tokenHash) throw unauthenticated();
-  const [userResult, checkins, settings] = await ctx.db.batch([
+  const [userResult, checkins, settings, avatars] = await ctx.db.batch([
     sessionUserQuery(ctx.db, tokenHash),
     sessionCheckinsQuery(ctx.db, tokenHash),
     settingsQuery(ctx.db),
+    sessionAvatarQuery(ctx.db, tokenHash),
   ]);
   const user = userResult.results[0];
   assertLiveSession(ctx, user, user?.session_expires_at);
-  return ok(meBody(ctx, user, checkins.results, parseSettings(settings.results)));
+  return ok(meBody(ctx, user, checkins.results, parseSettings(settings.results), avatars.results));
 }
 
 /** Verifies the current PIN and returns the columns that store the new one. */
@@ -216,11 +222,12 @@ export async function patchMe(ctx) {
 export async function putCheckin(ctx, { date }) {
   const tokenHash = await sessionTokenHash(ctx, 'user');
   if (!tokenHash) throw unauthenticated();
-  const [userResult, checkins, settingsResult, activities] = await ctx.db.batch([
+  const [userResult, checkins, settingsResult, activities, avatars] = await ctx.db.batch([
     sessionUserQuery(ctx.db, tokenHash),
     sessionCheckinsQuery(ctx.db, tokenHash),
     settingsQuery(ctx.db),
     allActivitiesQuery(ctx.db),
+    sessionAvatarQuery(ctx.db, tokenHash),
   ]);
   const user = userResult.results[0];
   assertLiveSession(ctx, user, user?.session_expires_at);
@@ -238,5 +245,32 @@ export async function putCheckin(ctx, { date }) {
     { userId: user.id, date, requestedIds: parseActivityIds(body.activities), settings, asAdmin: false },
     { activities: activities.results, checkinRows: checkins.results },
   );
-  return ok({ ...meBody(ctx, outcome.user, outcome.checkinRows, settings), saved: outcome.saved });
+  return ok({ ...meBody(ctx, outcome.user, outcome.checkinRows, settings, avatars.results), saved: outcome.saved });
+}
+
+/**
+ * PUT /api/me/avatar: the signed-in participant's new profile photo, `{ image }` as
+ * base64 (see cleanAvatarImage). There is no address for anybody else's photo: the
+ * participant is always the one behind the session.
+ */
+export async function putAvatar(ctx) {
+  const user = await requireUser(ctx);
+  const body = await readJsonObject(ctx.request, { maxBytes: AVATAR_REQUEST_BYTES });
+  requireKnownFields(body, [AVATAR_FIELD]);
+  const image = cleanAvatarImage(body[AVATAR_FIELD]);
+  // Counted only once the photo is acceptable, like a join, so a refused one costs nothing.
+  await enforceRateLimit(ctx, 'avatar');
+  const results = await ctx.db.batch([
+    saveAvatarStatement(ctx.db, user.id, image, ctx.nowIso),
+    updateUserStatement(ctx.db, user.id, { last_active_at: ctx.nowIso }),
+    ...meQueries(ctx.db, user.id),
+  ]);
+  return ok(meBodyFromBatch(ctx, results));
+}
+
+/** DELETE /api/me/avatar: removes the signed-in participant's photo, if they have one. */
+export async function deleteAvatar(ctx) {
+  const user = await requireUser(ctx);
+  const results = await ctx.db.batch([clearAvatarStatement(ctx.db, user.id, ctx.nowIso), ...meQueries(ctx.db, user.id)]);
+  return ok(meBodyFromBatch(ctx, results));
 }

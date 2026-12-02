@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  DESKTOP, PHONE, adoptSession, at, expectOk, fetchState, hasNoSidewaysScroll, idsByTier, joinByApi, launchBrowser,
-  openSite, resetChallenge,
+  DESKTOP, PHONE, adoptSession, answerPhotoPromptBeforehand, at, expectOk, fetchState, hasNoSidewaysScroll,
+  idsByTier, joinByApi, launchBrowser, openSite, resetChallenge,
 } from './helpers.mjs';
 
 const NOW = at('2026-12-10', '09:00');
@@ -171,6 +171,7 @@ describe('the whole view', () => {
         const headings = ['Why we do this', 'How it works', ...(hasPrizes ? ['Prizes'] : [])];
         const site = await openSite(browser, { now: NOW, viewport });
         if (who !== 'a visitor') await adoptSession(site.context, member);
+        if (who !== 'a visitor') await answerPhotoPromptBeforehand(site.context);
         await site.goto('/#rules');
         const { page } = site;
         const view = page.locator('.view-rules');

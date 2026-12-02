@@ -134,6 +134,20 @@ describe('request bodies', () => {
     assert.equal((await rejection(json(streamOf(encoder.encode(`${exact} `))))).code, 'too_large');
   });
 
+  test('a route can allow a larger body, refused the same way above its own limit', async () => {
+    const limit = 200 * 1024;
+    const large = (options) => (body, headers = {}) =>
+      readJsonObject(request({ headers: { 'Content-Type': 'application/json', ...headers }, body }), options);
+    const wrapper = JSON.stringify({ image: '' }).length;
+    const exact = JSON.stringify({ image: 'A'.repeat(limit - wrapper) });
+    assert.equal((await large({ maxBytes: limit })(streamOf(encoder.encode(exact)))).image.length, limit - wrapper);
+    assert.equal((await rejection(large({ maxBytes: limit })(streamOf(encoder.encode(`${exact} `))))).code, 'too_large');
+    const announced = await rejection(large({ maxBytes: limit })(streamOf(encoder.encode('{}')), { 'Content-Length': String(limit + 1) }));
+    assert.deepEqual([announced.status, announced.code], [413, 'too_large']);
+    // Without it, the same body is over the ordinary limit.
+    assert.equal((await rejection(large()(exact))).code, 'too_large');
+  });
+
   test('a body that arrives in pieces is put together in order', async () => {
     // Cut in the middle of a character that takes two bytes, and with an empty piece in between.
     const bytes = encoder.encode('{"name":"Zo\u00EB","pin":"0421"}');

@@ -5,7 +5,7 @@ import { fill, h, icon } from './dom.js';
 import { addDays, formatDay, formatInstantDay, formatNumber, formatShortDay, plural, relativeDay } from './format.js';
 import { confirmRemoveParticipant, openEditParticipant, openResetPin, unlockParticipant } from './participant-dialogs.js';
 import { getOverview } from './store.js';
-import { button } from './ui.js';
+import { avatar, button } from './ui.js';
 
 // `first` is the direction a column sorts in when it is first chosen.
 const COLUMNS = [
@@ -138,8 +138,10 @@ function row(user, { phase, settings }) {
   return h('tr', { dataset: { userId: user.id } },
     h('td', { class: 'c-rank num' }, user.rank),
     h('td', { class: 'c-name' },
-      h('span', { class: 'cell-clip', title: user.name }, user.name),
-      loggedToday && h('i', { class: 'dot', title: 'Logged today', role: 'img', 'aria-label': 'Logged today' })),
+      h('div', { class: 'who' },
+        avatar(user),
+        h('span', { class: 'cell-clip', title: user.name }, user.name),
+        loggedToday && h('i', { class: 'dot', title: 'Logged today', role: 'img', 'aria-label': 'Logged today' }))),
     h('td', { class: 'c-points' }, h('b', { class: 'num' }, formatNumber(user.points))),
     h('td', { class: 'c-days num', dataset: { label: 'Days' } }, user.days),
     h('td', { class: 'c-streak num', dataset: { label: 'Streak' } },

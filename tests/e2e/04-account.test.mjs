@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import {
-  Client, adoptSession, at, expectOk, fetchMe, fetchState, idsByTier, joinByApi, launchBrowser, logByApi, openSite,
-  resetChallenge,
+  Client, adoptSession, answerPhotoPromptBeforehand, at, expectOk, fetchMe, fetchState, idsByTier, joinByApi,
+  launchBrowser, logByApi, openSite, resetChallenge,
 } from './helpers.mjs';
 
 const TODAY = '2026-12-10';
@@ -21,6 +21,7 @@ before(async () => {
   admin = await resetChallenge();
   browser = await launchBrowser();
   site = await openSite(browser, { now: NOW });
+  await answerPhotoPromptBeforehand(site.context);
 });
 after(() => browser?.close());
 
@@ -137,6 +138,7 @@ describe('one participant', () => {
     site.watch.assertClean();
 
     const other = await openSite(browser, { now: NOW });
+    await answerPhotoPromptBeforehand(other.context);
     await other.goto('/#me');
     other.watch.expectFailure({ status: 401, method: 'POST', path: '/api/login' });
     await signIn(other.page, person.email, person.pin);
@@ -274,6 +276,7 @@ describe('My December and the keyboard', () => {
     await logByApi(member, LOGGED, dailyIds.slice(0, 2), at(LOGGED));
     mine = await openSite(browser, { now: NOW });
     await adoptSession(mine.context, member);
+    await answerPhotoPromptBeforehand(mine.context);
     await mine.goto('/#me');
   });
   after(() => mine.context.close());
@@ -344,6 +347,7 @@ describe('a session that was ended somewhere else', () => {
     const member = await joinByApi({ name: 'Rae Remote', now: NOW });
     const site = await openSite(browser, { now: NOW });
     await adoptSession(site.context, member);
+    await answerPhotoPromptBeforehand(site.context);
     await site.goto('/');
     await site.page.locator('.view-today').waitFor();
 
@@ -376,6 +380,7 @@ describe('a session that was ended somewhere else', () => {
     const member = await joinByApi({ name: 'Rex Reset', now: NOW });
     const site = await openSite(browser, { now: NOW });
     await adoptSession(site.context, member);
+    await answerPhotoPromptBeforehand(site.context);
     await site.goto('/#today');
     const { page } = site;
     await page.locator('.view-today.is-checkin').waitFor();
