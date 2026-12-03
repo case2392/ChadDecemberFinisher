@@ -512,7 +512,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .sched-add .hint { max-width: 52ch; margin-top: 8px; }
 .empty-state .sched-add { margin-top: 0; }
 .sched-when { margin-top: 10px; }
-/* {first_name} as written in a message: a placeholder, not words. */
+/* {first_name} and {top_3} as written in a message: placeholders, not words. */
 .token {
   padding: 1px 3px; border-radius: 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
   background: var(--ember-wash); color: var(--ember-lo);
@@ -533,6 +533,12 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .phone-title { margin-top: 2px; font-size: 14.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .phone-body { font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
 .phone-body.is-empty { color: var(--text-3); }
+.notif-preview .preview-note { margin-top: 8px; padding: 0 2px; }
+
+/* Under a message box: the buttons that put a placeholder in, for phones where braces are awkward. */
+.token-tools { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 6px 0 0 -8px; }
+.token-tools + .hint { margin-top: 4px; }
+@media (pointer: coarse) { .token-tools .btn { min-height: 44px; } }
 
 /* Sending one now, and how the recent ones went. */
 .send-form { display: grid; gap: 16px; margin-top: 14px; }
