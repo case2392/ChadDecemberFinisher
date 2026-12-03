@@ -1,7 +1,9 @@
 // Push notifications, what the cron run sends: automatic notifications on the days and
 // at the times they are due, to the members they are for, each at most once a day to
 // each device; one-time messages to the devices there when they were written; and
-// what happens to devices whose push service turns pushes away. The runs are made with
+// what happens to devices whose push service turns pushes away; and {top_3}, the
+// standings at the moment of sending, in the overview as they are now and never in the
+// public state. The runs are made with
 // POST /api/test/tick at the test clock's time, and once with the Worker's real cron
 // handler (GET /__scheduled). Every push goes to the stand-in push service
 // (tests/support/push-service.mjs), which checks it and reads it as the phone would.
@@ -11,7 +13,7 @@ import { after, before, describe, test } from 'node:test';
 
 import { DEFAULT_PUSH_SCHEDULE } from '../../src/defaults.js';
 import { MockPushService } from '../support/push-service.mjs';
-import { Client, addMinutes, at, expectError, expectOk, useTestChallenge } from './helpers.js';
+import { Client, addMinutes, at, expectError, expectOk, keysIn, useTestChallenge } from './helpers.js';
 
 const challenge = useTestChallenge();
 let push;
@@ -298,6 +300,82 @@ describe('removing members and resetting', () => {
     );
     assert.deepEqual(afterParticipants.push.schedules.map((schedule) => schedule.id), [reminder.id], 'the organizer\'s notifications stay');
     expectError(await staying.client.get('/api/me'), 401, 'unauthenticated');
+  });
+});
+
+describe('the standings ({top_3})', () => {
+  const DAY = '2026-12-23';
+  let noon;
+  let destiny;
+  let jonas;
+  let madison;
+  let sam;
+  const devices = {};
+
+  /** `member` logs the first `count` daily activities for `date`, at `now`. */
+  async function logDaily(member, date, count, now) {
+    const { activities } = expectOk(await member.client.get('/api/state', { now }));
+    const daily = activities.filter((activity) => activity.tier === 'daily').slice(0, count).map((activity) => activity.id);
+    assert.equal(daily.length, count);
+    expectOk(await member.client.put(`/api/checkins/${date}`, { activities: daily }, { now }));
+  }
+
+  before(async () => {
+    await startOver();
+    noon = await addSchedule({ time: '12:00', message: '{top_3}', audience: 'everyone' });
+    const morning = at(DAY, '09:00');
+    destiny = await join('Destiny Shelman', morning);
+    jonas = await join('Jonas Gipson', morning);
+    madison = await join('Madison Spangler', morning);
+    sam = await join('Sam Lee', morning);
+    for (const member of [destiny, jonas, madison, sam]) devices[member.name] = await subscribe(member, morning);
+    await logDaily(destiny, '2026-12-22', 5, at(DAY, '09:30'));
+    await logDaily(destiny, DAY, 5, at(DAY, '09:31'));
+    await logDaily(jonas, DAY, 9, at(DAY, '09:32'));
+    await logDaily(madison, DAY, 8, at(DAY, '09:33'));
+  });
+
+  test('the overview says what it would say now', async () => {
+    const { push: summary } = await overview();
+    assert.equal(summary.top_3, '🥇 Destiny Shelman 10 points\n🥈 Jonas Gipson 9 points\n🥉 Madison Spangler 8 points');
+    assert.equal(summary.schedules.find((schedule) => schedule.id === noon.id).message, '{top_3}');
+  });
+
+  test('at noon everyone gets the leaderboard as it is then, a check-in a minute before included', async () => {
+    assert.equal((await tick(at(DAY, '11:59'))).attempted, 0);
+    // Ten points in one day: level with Destiny on points, behind her on days logged.
+    await logDaily(sam, DAY, 10, at(DAY, '11:59'));
+    const standings = '🥇 Destiny Shelman 10 points\n🥈 Sam Lee 10 points\n🥉 Jonas Gipson 9 points';
+    assert.equal((await overview()).push.top_3, standings);
+    const run = await tick(at(DAY, '12:00'));
+    assert.deepEqual([run.attempted, run.sent, run.automatic], [4, 4, 4]);
+    for (const device of Object.values(devices)) {
+      assert.deepEqual(push.notifications(device), [{ title: 'December Finisher', body: standings, url: '/#board', tag: `auto-${noon.id}` }]);
+    }
+    assert.equal((await tick(at(DAY, '12:30'))).attempted, 0, 'once a day');
+    assert.deepEqual(push.problems(), []);
+  });
+
+  test('a one-time message shows the standings as they are when it goes out', async () => {
+    const before = push.received().length;
+    // Jonas logs one more for yesterday: level with Destiny on points and days, so both are first.
+    await logDaily(jonas, '2026-12-22', 1, at(DAY, '13:00'));
+    const sent = expectOk(await challenge.admin.post('/api/admin/push/messages', { message: 'Halfway, {first_name}! {top_3} Keep going.' }));
+    const message = sent.push.messages[0];
+    await push.waitFor(before + 4);
+    const standings = '🥇 Destiny Shelman 10 points\n🥇 Jonas Gipson 10 points\n🥉 Sam Lee 10 points';
+    assert.deepEqual(push.notifications(devices['Madison Spangler']).at(-1), {
+      title: 'December Finisher', body: `Halfway, Madison!\n${standings}\nKeep going.`, url: '/#board', tag: `message-${message.id}`,
+    });
+    assert.equal(push.notifications(devices['Sam Lee']).at(-1).body, `Halfway, Sam!\n${standings}\nKeep going.`);
+    await eventually(newestMessage, (entry) => entry.sent === 4);
+    assert.deepEqual(push.problems(), []);
+  });
+
+  test('nothing about it is in the public state', async () => {
+    const state = expectOk(await sam.client.get('/api/state', { now: at(DAY, '14:00') }));
+    assert.equal(keysIn(state).has('top_3'), false);
+    assert.equal(/top_3|🥇/u.test(JSON.stringify(state)), false);
   });
 });
 

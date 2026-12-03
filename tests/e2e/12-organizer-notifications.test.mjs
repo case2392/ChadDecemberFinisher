@@ -21,6 +21,15 @@ const MORNING = at(TODAY, '08:00');
 const SMALL_PHONE = { width: 320, height: 568 };
 const DEFAULT_MESSAGE = "{first_name}, you haven't checked in today. Tap to log your activities.";
 const LIMIT_MESSAGE = 'You can have at most 10 automatic notifications. Delete one you no longer need first.';
+const TIP = "Tip: {first_name} is replaced with each member's first name, and {top_3} with the top three on the leaderboard, with medals, when it's sent.";
+const STANDINGS_NOTE = "The standings are filled in when it's sent.";
+const [GOLD, SILVER, BRONZE] = [0x1F947, 0x1F948, 0x1F949].map((point) => String.fromCodePoint(point));
+const LONG_STANDINGS = [
+  `${GOLD} Maximiliandesrosiersvanderberg 312 points`,
+  `${SILVER} Bartholomew Montgomery-Fitzger 311 points`,
+  `${BRONZE} Anastasia Konstantinopoulou-Li 310 points`,
+  '+12 more tied with 310 points',
+].join('\n');
 
 let browser;
 let api;
@@ -168,7 +177,7 @@ describe('the Notifications section', () => {
     const choices = await dialog().locator('input[name="schedule-audience"]').evaluateAll((nodes) => nodes.map((node) => node.value));
     assert.deepEqual(choices, ['not_checked_in', 'everyone']);
     assert.match(flat(await dialog().locator('fieldset').innerText()), /Members who haven't checked in yet.*Everyone with notifications on/);
-    assert.match(flat(await dialog().locator('[data-field="message"]').innerText()), /Tip: \{first_name\} is replaced with each member's first name\./);
+    assert.equal(flat(await dialog().locator('[data-field="message"] .hint').textContent()), TIP);
 
     // An empty message is refused in the page, with nothing sent.
     let posted = 0;
@@ -431,7 +440,7 @@ describe('the Notifications section', () => {
     const error = form.locator('[data-field="message"] .field-error');
     assert.equal(await counter.textContent(), '0 / 160');
     assert.equal(await form.locator('.phone-body').textContent(), 'Your message shows here.');
-    assert.match(flat(await form.innerText()), /Tip: \{first_name\} is replaced with each member's first name\./);
+    assert.equal(flat(await form.locator('[data-field="message"] .hint').textContent()), TIP);
     let posted = 0;
     const countPosts = (request) => { if (request.method() === 'POST' && request.url().endsWith('/api/admin/push/messages')) posted += 1; };
     page.on('request', countPosts);
@@ -601,11 +610,250 @@ describe('the Notifications section', () => {
   });
 });
 
+describe('the {top_3} placeholder: the top three on the leaderboard, with medals', () => {
+  let panel;
+  let page;
+  let device;
+  let standings;
+  const view = () => page.locator('#view-notifications');
+  const dialog = () => page.locator('dialog.dlg[open]').last();
+  const toast = (text) => page.locator('#toasts .toast', { hasText: text });
+  const noDialogLeft = () => page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 0);
+  const rowAt = (time) => view().locator('.sched-row', { has: page.locator('.sched-time', { hasText: new RegExp(`^${time}$`) }) });
+  const focusedId = () => page.evaluate(() => document.activeElement?.id ?? null);
+  const reload = async () => {
+    await panel.goto('/admin/#notifications');
+    await view().locator('#push-status').waitFor();
+  };
+  /** The box's text and where its caret is. */
+  const caret = (box) => box.evaluate((node) => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd }));
+  /** Selects `text` inside the box (or puts the caret before it with `collapse`), as a finger or mouse would. */
+  const select = (box, text, { collapse = false } = {}) => box.evaluate((node, [part, before]) => {
+    const start = node.value.indexOf(part);
+    node.focus();
+    node.setSelectionRange(start, before ? start : start + part.length);
+  }, [text, collapse]);
+
+  // By now nobody has notifications on (the section's last test turned them off); Ada
+  // turns them on again on a new device, so one-time messages can go out.
+  before(async () => {
+    push.reset();
+    device = await subscribe(people.Ada);
+    panel = await openSite(browser, { now: NOW, viewport: DESKTOP });
+    ({ page } = panel);
+    await signInAsOrganizer(panel);
+  });
+  after(async () => {
+    await panel?.context.close();
+    expectOk(await people.Ada.client.request('DELETE', '/api/me/push', { json: { endpoint: device.endpoint }, now: NOW }));
+  });
+
+  test('the overview has the standings as they read now: a medal, the name and the points on each line', async () => {
+    const { users, push: counts } = await overview();
+    const points = (person) => users.find((user) => user.id === person.id).points;
+    assert.equal(points(people.Ada) > points(people.Ben), true, 'Ada leads');
+    assert.equal(points(people.Cleo), 0);
+    standings = counts.top_3;
+    // Cleo has no points, so only two are listed.
+    assert.equal(standings, `${GOLD} Ada Member ${points(people.Ada)} points\n${SILVER} Ben Member ${points(people.Ben)} points`);
+    assert.equal(standings.includes(BRONZE), false);
+    assert.equal('top_3' in (await fetchState(NOW)).push, false, 'nothing about it in the public state');
+  });
+
+  test('Add first name and Add top 3 put the placeholder in at the caret, over a selection, as typing does', async () => {
+    await reload();
+    const name = await exampleName();
+    await view().getByRole('button', { name: 'Add an automatic notification' }).click();
+    await dialog().waitFor();
+    const box = page.locator('#schedule-message');
+    const counter = dialog().locator('[data-field="message"] .counter');
+    const preview = dialog().locator('.notif-preview');
+    const note = preview.locator('.preview-note');
+    const addTop = dialog().getByRole('button', { name: 'Add top 3 to the message' });
+    assert.deepEqual(await dialog().locator('.token-tools .btn').allTextContents(), ['Add first name', 'Add top 3']);
+    assert.equal(flat(await dialog().locator('[data-field="message"] .hint').textContent()), TIP);
+    assert.deepEqual(await dialog().locator('[data-field="message"] .hint .token').allTextContents(), ['{first_name}', '{top_3}']);
+    assert.equal(await note.isHidden(), true, 'no word about the standings without {top_3}');
+
+    // Over a selection in the middle of the text: the caret ends up after the placeholder.
+    await box.fill('Morning ! Standings: LIST Keep going.');
+    await select(box, 'LIST');
+    await addTop.click();
+    assert.deepEqual(await caret(box), { value: 'Morning ! Standings: {top_3} Keep going.', start: 28, end: 28 });
+    assert.equal(await focusedId(), 'schedule-message', 'the keyboard stays in the box');
+    // At a caret, with the keyboard: Tab to the button, Enter.
+    await select(box, '!', { collapse: true });
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Add first name');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await caret(box), { value: 'Morning {first_name}! Standings: {top_3} Keep going.', start: 20, end: 20 });
+    assert.equal(await focusedId(), 'schedule-message');
+    // Typing carries on from there.
+    await page.keyboard.type(' and team');
+    const template = 'Morning {first_name} and team! Standings: {top_3} Keep going.';
+    assert.equal(await box.inputValue(), template);
+
+    // The count, the preview and its note follow, as they do for typing. The standings
+    // stand on lines of their own, exactly as the server fills them in.
+    assert.equal(await counter.textContent(), `${[...template].length} / 160`);
+    const body = preview.locator('.phone-body');
+    assert.equal(await body.textContent(), `Morning ${name} and team! Standings:\n${standings}\nKeep going.`);
+    assert.equal(await body.evaluate((node) => getComputedStyle(node).whiteSpace), 'pre-line');
+    assert.equal(await body.evaluate((node) => node.innerText.split('\n').length), 4, 'the line breaks show');
+    assert.equal(await note.isVisible(), true);
+    assert.equal(await note.textContent(), STANDINGS_NOTE);
+
+    // At the very start or end nothing is added; without {top_3} the note goes.
+    await box.fill('{top_3} Keep going.');
+    assert.equal(await body.textContent(), `${standings}\nKeep going.`);
+    await box.fill('Standings: {top_3}');
+    assert.equal(await body.textContent(), `Standings:\n${standings}`);
+    await box.fill('');
+    await addTop.click();
+    assert.equal(await box.inputValue(), '{top_3}');
+    assert.equal(await body.textContent(), standings);
+    assert.equal(await counter.textContent(), '7 / 160');
+    // Once only, as the server has it: a second one is refused in the page, with nothing sent.
+    let posted = 0;
+    const countPosts = (request) => { if (request.method() === 'POST' && request.url().endsWith('/api/admin/push/schedules')) posted += 1; };
+    page.on('request', countPosts);
+    await addTop.click();
+    assert.equal(await box.inputValue(), '{top_3}{top_3}');
+    await dialog().getByRole('button', { name: 'Add notification' }).click();
+    const error = dialog().locator('[data-field="message"] .field-error');
+    await error.waitFor();
+    assert.equal(await error.textContent(), 'Use {top_3} only once in a message.');
+    page.off('request', countPosts);
+    assert.equal(posted, 0);
+    await box.fill('Just words');
+    assert.equal(await note.isHidden(), true);
+    await page.keyboard.press('Escape');
+    await dialog().getByRole('button', { name: 'Discard changes' }).click();
+    await noDialogLeft();
+    panel.watch.assertClean();
+  });
+
+  test('the noon leaderboard: "{top_3}" for everyone at 12:00 PM, marked in its row, and what reaches the phone', async () => {
+    await reload();
+    await view().getByRole('button', { name: 'Add an automatic notification' }).click();
+    await dialog().waitFor();
+    await page.locator('#schedule-time').selectOption('12:00');
+    await dialog().locator('input[value="everyone"]').check();
+    await dialog().getByRole('button', { name: 'Add top 3 to the message' }).click();
+    assert.equal(await dialog().locator('.phone-body').textContent(), standings);
+    const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/admin/push/schedules'));
+    await dialog().getByRole('button', { name: 'Add notification' }).click();
+    await toast('Added the 12:00 PM notification.').waitFor();
+    await noDialogLeft();
+    assert.deepEqual((await sent).postDataJSON(), { time: '12:00', audience: 'everyone', message: '{top_3}', enabled: true });
+    const [noon] = await scheduleAt('12:00');
+
+    // Listed with the placeholder marked as one, and so is it in the delete confirmation.
+    const row = rowAt('12:00 PM');
+    assert.equal(await row.locator('.sched-message').textContent(), '{top_3}');
+    assert.deepEqual(await row.locator('.sched-message .token').allTextContents(), ['{top_3}']);
+    await row.getByRole('button', { name: 'Delete the 12:00 PM notification' }).click();
+    await dialog().waitFor();
+    assert.deepEqual(await dialog().locator('.quote .token').allTextContents(), ['{top_3}']);
+    await dialog().getByRole('button', { name: 'Cancel' }).click();
+    await noDialogLeft();
+
+    // Editing it shows the standings and the note straight away.
+    await row.getByRole('button', { name: 'Edit the 12:00 PM notification' }).click();
+    await dialog().waitFor();
+    assert.equal(await dialog().locator('.phone-body').textContent(), standings);
+    assert.equal(await dialog().locator('.preview-note').isVisible(), true);
+    await dialog().getByRole('button', { name: 'Cancel' }).click();
+    await noDialogLeft();
+
+    // The next day at noon the phone shows just the standings, and opens the leaderboard.
+    const counts = await tick(at('2026-12-11', '12:05'));
+    assert.deepEqual([counts.attempted, counts.sent, counts.automatic], [1, 1, 1]);
+    assert.deepEqual(push.problems(), []);
+    assert.deepEqual(push.notifications(device), [{ title, body: standings, url: '/#board', tag: `auto-${noon.id}` }]);
+
+    expectOk(await api.delete(`/api/admin/push/schedules/${noon.id}`));
+    panel.watch.assertClean();
+  });
+
+  test('a one-time message with {top_3}: the form keeps it, the confirmation shows the standings, the phone gets them', async () => {
+    push.reset();
+    await reload();
+    const name = await exampleName();
+    const form = view().locator('#push-send-form');
+    const box = page.locator('#push-message');
+    // The button puts in just the placeholder, at the caret: here the end, after a space.
+    await box.fill('Hi {first_name}, standings now: ');
+    await form.getByRole('button', { name: 'Add top 3 to the message' }).click();
+    await page.keyboard.type(' See you tomorrow.');
+    const text = 'Hi {first_name}, standings now: {top_3} See you tomorrow.';
+    assert.equal(await box.inputValue(), text);
+    assert.equal(await form.locator('.phone-body').textContent(), `Hi ${name}, standings now:\n${standings}\nSee you tomorrow.`);
+    assert.equal(await form.locator('.preview-note').textContent(), STANDINGS_NOTE);
+
+    // What is typed is kept when the section is drawn again.
+    await page.locator('#refresh').click();
+    await toast('Everything is up to date.').waitFor();
+    assert.equal(await box.inputValue(), text);
+
+    await page.getByRole('button', { name: 'Send now' }).click();
+    await dialog().waitFor();
+    assert.equal(await dialog().locator('.phone-body').textContent(), `Hi ${name}, standings now:\n${standings}\nSee you tomorrow.`);
+    await dialog().getByRole('button', { name: 'Send now' }).click();
+    await toast('Sending to 1 member now.').waitFor();
+    await noDialogLeft();
+    await push.waitFor(1);
+    const [message] = await messagesFinished();
+    assert.deepEqual([message.body, message.sent], [text, 1]);
+    assert.deepEqual(push.notifications(device), [{
+      title, body: `Hi Ada, standings now:\n${standings}\nSee you tomorrow.`, url: '/#board', tag: `message-${message.id}`,
+    }]);
+
+    // In the recent messages the placeholders are marked.
+    await reload();
+    const row = view().locator(`.msg-row[data-message-id="${message.id}"]`);
+    assert.deepEqual(await row.locator('.msg-body .token').allTextContents(), ['{first_name}', '{top_3}']);
+    panel.watch.assertClean();
+  });
+
+  test('fills both in one pass: a name or standings that look like a placeholder stay as written', async () => {
+    // Names such as these can be chosen; the overview this page receives is changed on its way in.
+    const odd = `${GOLD} {first_name} $& Lee 5 points`;
+    await page.route('**/api/admin/overview', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.users[0] = { ...body.users[0], name: '{top_3} Smith' };
+      body.push.top_3 = odd;
+      await route.fulfill({ response, json: body });
+    });
+    try {
+      await reload();
+      await page.locator('#push-message').fill('{first_name}: {top_3}');
+      assert.equal(await view().locator('#push-send-form .phone-body').textContent(), `{top_3}:\n${odd}`);
+      assert.deepEqual(
+        await view().locator('#push-send-form .preview-caption span').allTextContents(),
+        ['Preview', 'as {top_3} sees it'],
+      );
+    } finally {
+      await page.unroute('**/api/admin/overview');
+      await page.locator('#push-message').fill('');
+    }
+    panel.watch.assertClean();
+  });
+});
+
 describe('on a phone', () => {
   for (const [label, viewport] of [['390 pixels wide', PHONE], ['320 pixels wide', SMALL_PHONE]]) {
     test(`fits a screen ${label}: rows, the add form and the confirmations`, async () => {
       const panel = await openSite(browser, { now: NOW, viewport });
       const { page } = panel;
+      // The longest standings there can be: three names of 30 characters, one a single
+      // word, and a tie that spills past them. Put into the overview on its way in.
+      await page.route('**/api/admin/overview', async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        await route.fulfill({ response, json: { ...body, push: { ...body.push, top_3: LONG_STANDINGS } } });
+      });
       await signInAsOrganizer(panel);
       await page.locator('#tabs .tab[data-view="notifications"]').click();
       const view = page.locator('#view-notifications');
@@ -627,7 +875,21 @@ describe('on a phone', () => {
       await dialog.waitFor();
       const box = await dialog.boundingBox();
       assert.deepEqual([Math.round(box.width), Math.round(box.height)], [viewport.width, viewport.height]);
-      await page.locator('#schedule-message').fill('Hello {first_name}');
+      await page.locator('#schedule-message').fill('Hello {first_name}! ');
+      // The buttons that add a placeholder are full-size tap targets, side by side.
+      const tools = await Promise.all((await dialog.locator('.token-tools .btn').all()).map((tool) => tool.boundingBox()));
+      assert.equal(tools.length, 2);
+      assert.equal(tools.every((tool) => tool.height >= 44), true, 'tap targets of 44 pixels');
+      assert.equal(Math.abs(tools[0].y - tools[1].y) < 1, true, 'on one line');
+      await dialog.getByRole('button', { name: 'Add top 3 to the message' }).tap();
+      assert.equal(await page.locator('#schedule-message').inputValue(), 'Hello {first_name}! {top_3}');
+      // Long names wrap inside the preview, a line each.
+      const body = dialog.locator('.phone-body');
+      assert.equal(await body.textContent(), `Hello ${await exampleName()}!\n${LONG_STANDINGS}`);
+      assert.equal(await body.evaluate((node) => node.scrollWidth <= node.clientWidth), true, 'nothing sticks out of the preview');
+      const card = await dialog.locator('.phone-notif').boundingBox();
+      assert.equal(card.x + card.width <= viewport.width - 16, true);
+      assert.equal(await dialog.locator('.preview-note').isVisible(), true);
       assert.equal(await hasNoSidewaysScroll(page), true);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 0);

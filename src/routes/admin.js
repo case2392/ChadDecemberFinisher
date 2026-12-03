@@ -78,6 +78,7 @@ function buildOverview(ctx, results) {
       sentRows: sentResult.results,
       messageRows: messagesResult.results,
       today: challenge.phase.today,
+      users,
     }),
   };
 }

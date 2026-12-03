@@ -282,7 +282,7 @@ describe('feed', () => {
 });
 
 describe('the notifications part of the overview', () => {
-  test('counts members and devices, and reads sent_today for the challenge day only', () => {
+  test('counts members and devices, reads sent_today for the challenge day only, and says what {top_3} would say now', () => {
     const push = pushOverview({
       configured: true,
       deviceRows: [{ user_id: 1, devices: 2 }, { user_id: 4, devices: 1 }],
@@ -293,16 +293,25 @@ describe('the notifications part of the overview', () => {
       sentRows: [{ schedule_id: 1, date: '2026-12-10', sent: 7 }, { schedule_id: 1, date: '2026-12-09', sent: 9 }],
       messageRows: [{ id: 2, body: 'Hi', created_at: 'then', total: 3, sent: 1, failed: 0, pending: 2, last_subscription_id: 9 }],
       today: '2026-12-10',
+      users: [
+        { id: 1, name: 'Destiny Shelman', points: 31, days: 3, email: 'd@example.com' },
+        { id: 2, name: 'Madison Spangler', points: 29, days: 3 },
+        { id: 3, name: 'Jonas Gipson', points: 30, days: 3 },
+        { id: 4, name: 'Nobody Yet', points: 0, days: 0 },
+      ],
     });
     assert.deepEqual(push, {
       configured: true,
       members: 2,
       devices: 3,
+      top_3: '🥇 Destiny Shelman 31 points\n🥈 Jonas Gipson 30 points\n🥉 Madison Spangler 29 points',
       schedules: [
         { id: 3, time: '07:00', message: 'Morning!', audience: 'everyone', enabled: false, sent_today: 0 },
         { id: 1, time: '19:00', message: 'Check in.', audience: 'not_checked_in', enabled: true, sent_today: 7 },
       ],
       messages: [{ id: 2, body: 'Hi', created_at: 'then', total: 3, sent: 1, failed: 0, pending: 2 }],
     });
+    const empty = pushOverview({ configured: false, deviceRows: [], scheduleRows: [], sentRows: [], messageRows: [], today: '2026-12-10', users: [] });
+    assert.equal(empty.top_3, 'Nobody has scored yet.');
   });
 });

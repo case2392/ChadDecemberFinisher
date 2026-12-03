@@ -671,8 +671,15 @@ rate-limit counters older than a day.
      schedules: [ { id, time: "HH:MM", message, audience: "not_checked_in" | "everyone",
                     enabled: bool, sent_today } ],   // by time, then id; sent_today = devices
                                                      // that accepted it today (challenge tz)
-     messages: [ { id, body, created_at, total, sent, failed, pending } ]  // the 5 newest, newest first
+     messages: [ { id, body, created_at, total, sent, failed, pending } ],  // the 5 newest, newest first
+     top_3: "🥇 Destiny Shelman 31 points\n🥈 Jonas Gipson 30 points\n🥉 Madison Spangler 29 points"
+                                // what {top_3} would say right now ("Push notifications"
+                                // below), worked out from the users the overview loads anyway
    } }`
+
+`push.top_3` is always a string, "Nobody has scored yet." included, whether or not push
+is configured; the panel's preview fills `{top_3}` with it. It is the only place the
+standings appear outside a notification: `/api/state` has nothing about `{top_3}`.
 
 In `messages[]`, `total` is the devices that had notifications on when it was written,
 `sent` those whose push service accepted it, `failed` those that did not (or no longer
@@ -730,7 +737,9 @@ The organizer's notifications (each returns the overview body; errors name the f
   23:00 in steps of 15 minutes, in the challenge timezone ("Choose a time from 05:00
   to 23:00 in steps of 15 minutes, written as HH:MM, for example 19:00."); `message`
   trimmed, inner whitespace (newlines included) collapsed to single spaces, 1–160
-  characters, no control characters; `audience` `"not_checked_in"` or `"everyone"`;
+  characters, no control characters, `{top_3}` at most once ("Use {top_3} only once in a
+  message.": the standings it brings are long, and a push carries at most 3993 bytes);
+  `audience` `"not_checked_in"` or `"everyone"`;
   `enabled` a boolean. At most 10: the eleventh → 409 `conflict` ("You can have at most
   10 automatic notifications. Delete one you no longer need first."). Works whether or
   not push is configured.
@@ -788,6 +797,8 @@ Push works only for a site added to the Home Screen and opened from there (iOS/i
   - Automatic: `body` the organizer's text, `url` `"/#today"` for `not_checked_in` and
     `"/"` for `everyone`, `tag` `"auto-<id>"`.
   - One-time: `url` `"/"`, `tag` `"message-<id>"`.
+  - Either kind whose text holds `{top_3}` opens the leaderboard instead: `url`
+    `"/#board"`.
   - Test: `body` "Notifications are on." followed, when there is an enabled
     `not_checked_in` automatic notification, by " You'll get a reminder at 7:00 PM on days
     you haven't checked in." (the earliest one's time, written like the rest of the app),
@@ -796,13 +807,55 @@ Push works only for a site added to the Home Screen and opened from there (iOS/i
     first name, the first word of their display name. Without one, the placeholder goes
     with the `", "` that joins it to the sentence, and a sentence that began with it
     starts with a capital letter.
+  - `{top_3}` in the organizer's text (automatic and one-time) becomes the top three on
+    the leaderboard as it stands when the push is sent (`topThreeText` in
+    `src/lib/push-text.js`), a line each, for example:
+
+        🥇 Destiny Shelman 31 points
+        🥈 Jonas Gipson 30 points
+        🥉 Madison Spangler 29 points
+
+    - Order and ranks are the leaderboard's own (`rankUsers`: points, then days logged,
+      then name, then id; members level on points **and** days share a rank, and the next
+      rank skips). Only members with at least one point are listed; with none the text is
+      "Nobody has scored yet."
+    - The first three such members (fewer if there are fewer), each "`<medal> <name>
+      <points>`" with single spaces: the medal is the member's **rank**, 1 🥇 (U+1F947),
+      2 🥈 (U+1F948), 3 🥉 (U+1F949), so a tie for first reads 🥇 🥇 🥉 and a tie for
+      second 🥇 🥈 🥈, as on the leaderboard; points as "1 point" or "`<n>` points"; the
+      display name exactly as stored.
+    - When more members share the rank of the third one listed, one more line:
+      "+2 more tied with 29 points" (how many more, and that score).
+    - Lines are joined with `\n`, with nothing after the last.
+    - In the notification the standings always stand on lines of their own: the
+      whitespace directly before `{top_3}`, when there is text before it, becomes one
+      `\n`, and so does the whitespace directly after it, when text follows; at the very
+      start or end nothing is added. "Noon standings: {top_3} Keep going!" reads
+      "Noon standings:\n🥇 …\n🥈 …\n🥉 …\nKeep going!"; "{top_3}" alone is just the lines.
+      `public/sw.js` shows the body as it is, so the line breaks reach the phone.
+    - Both placeholders are filled in one pass: what is put in for one (a name, the
+      standings) is never read as a placeholder, so a member called "{top_3}" or "$&"
+      appears as written. `{first_name}` keeps every rule above, also next to `{top_3}`.
+    - The 160-character limit is on the text as typed; the filled body is longer. The
+      largest possible push (a 60-character title, `{top_3}` and as many `{first_name}`
+      as fit in 160 characters, 30-character names, every character 4 bytes in UTF-8,
+      nine-digit scores and a tie line) is about 2,250 bytes of the 3,993 a push can
+      carry (unit-tested). That is with `{top_3}` once, which is why a message may hold
+      it only once: six could overflow a push.
 - **Answers.** 2xx: accepted (the device's failure count goes back to 0). 404 or 410: the
   device no longer exists and is deleted at once. Anything else, or no answer: a failure;
   a device is deleted after 5 failures in a row. Nothing is retried in the same run; a
   claimed push is never sent again (below).
 - **The cron** (`scheduled()` in `src/index.js`, every minute; `runPushTick` in
   `src/push.js`). An idle run costs one D1 statement (the settings it needs, the enabled
-  automatic notifications, the oldest unfinished one-time message). At most 25 pushes per
+  automatic notifications, each with a flag saying whether its text holds `{top_3}`, and
+  the oldest unfinished one-time message). Only when a due automatic notification or
+  the one-time message being sent holds `{top_3}` does the run read the standings:
+  one statement more (everyone's public columns, as `/api/state` reads them), in the
+  same batch as its claims, worked out once and used for every push of that run (should
+  the organizer give a due notification `{top_3}` in the moment between the run's two
+  reads, it reads the standings right after); any other run reads nothing more than it
+  did before `{top_3}` existed (the same statements, the flag apart). At most 25 pushes per
   run, automatic ones first, then a one-time message, shared between them. The devices
   are **claimed before anything is sent**, in one statement per kind, never one per
   member: for automatic notifications a row in `push_schedule_sends` per notification,
@@ -1268,15 +1321,30 @@ cobalt for actions, display font for headings and numbers.
     "Add an automatic notification" opens the same form as Edit: time (a select in
     15-minute steps from 5:00 AM to 11:00 PM), who gets it (two radio choices), message
     (a textarea with a 160-character limit and a live count), a live preview drawn like
-    a phone notification (app name, title, body with `{first_name}` shown as an example
-    name), and the hint "Tip: {first_name} is replaced with each member's first name."
+    a phone notification (app name, title, body), and the hint "Tip: {first_name} is
+    replaced with each member's first name, and {top_3} with the top three on the
+    leaderboard, with medals, when it's sent."
     Under the list: "Sent every day of the challenge at the time shown (Central time)."
     (the timezone's name from the settings). An empty list has a friendly empty state
     with the Add button; at 10 the limit is explained.
   - **Send a one-time notification**: a textarea (160-character limit, live count), the
-    same preview, "Send now" → the panel's confirm "Send this to N members now?" → the
-    result. Below it the recent one-time messages with their state (sent / failed /
-    still sending, from `sent`, `failed` and `pending`) and the panel's refresh.
+    same preview and hint, "Send now" → the panel's confirm "Send this to N members
+    now?" → the result. Below it the recent one-time messages with their state (sent /
+    failed / still sending, from `sent`, `failed` and `pending`) and the panel's refresh.
+  - Both message forms have two small buttons under the message box, styled like the
+    panel's other quiet buttons (44 px tap targets on touch screens, reachable and usable
+    by keyboard, with labels that say what they add): "Add first name" puts in
+    `{first_name}` and "Add top 3" puts in `{top_3}`, at the caret, over any selection,
+    with the keyboard left in the box and the caret after what was added; the count, the
+    preview and the kept draft follow as they do for typing.
+  - The preview fills the message exactly as the server does (the same one-pass and
+    line-break rules): `{first_name}` with an example member's first name, `{top_3}` with
+    `push.top_3`, the standings as they are now, shown with their line breaks; long names
+    wrap cleanly at 320, 390 and 1280 px. The count is the text as typed. With `{top_3}`
+    in the message one quiet line under the preview says "The standings are filled in
+    when it's sent."
+  - Wherever a message is shown as written (the list, the delete confirmation, the
+    recent messages), `{first_name}` and `{top_3}` are marked as placeholders.
   - The edit-participant dialog has one line: "Notifications: on (2 devices)" or
     "Notifications: off" (from `push_devices`).
 - **Danger zone**: recompute, reset check-ins, reset participants (type RESET to confirm,
@@ -1330,10 +1398,22 @@ cobalt for actions, display font for headings and numbers.
   http, other hosts, look-alikes such as `fcm.googleapis.com.evil.example`, user names,
   ports, IP addresses); when an automatic notification is due (time zones, the two-hour
   window, the end of the day, check-in days only); the text (`{first_name}`, including a
-  name that is empty, one word or odd); and the cron run on the stand-in for D1: an idle
+  name that is empty, one word or odd); `{top_3}` (nobody scored, one, two and three
+  scorers, the same points with different days, ties for first and for second, a tie
+  for third spilling over and six tied for first with their "+N more tied" lines, "1
+  point", members without points never listed, odd names in one pass, the line breaks
+  before, after, at the start and at the end, `{first_name}` beside it with and without a
+  first name, `/#board`, at most once per message, and the largest possible push
+  encrypted and read back); and the cron run on the stand-in for D1: an idle
   minute costs one statement, the statements of a run are the same for 30 members as for
   60, the 25-push limit carries over to the next runs, overlapping runs never send twice,
-  gone and failing devices are removed, and the log line holds counts only.
+  gone and failing devices are removed, and the log line holds counts only. With
+  `{top_3}`: a noon notification for everyone sends exactly the standings the database
+  holds at noon, a check-in saved just before included, as does a one-time message; the
+  standings are read in the claims' batch, once per run; a notification given `{top_3}`
+  between a run's two reads still gets them; an idle run is one statement whatever the
+  texts say, and a run without `{top_3}` issues the same statements, one for one, as the
+  evening reminder's.
 - API tests against real `wrangler dev` (use `--var TEST_MODE:1 --var ADMIN_PASSWORD:…`,
   a fresh `--persist-to` directory and `X-Test-Now`) covering: join/login/logout, PIN
   lockout, name and email uniqueness, join code, check-in happy path, weekly/monthly
@@ -1371,7 +1451,10 @@ cobalt for actions, display font for headings and numbers.
   limits, the test notification and its 404/410/502; automatic notifications end to end
   (two at different times and audiences, the window, once per device per day also with
   overlapping runs, check-in days only, switched off, edited, deleted, `{first_name}`, a
-  device turned on after the time); one-time messages over several runs with more
+  device turned on after the time; a noon `{top_3}` notification for everyone, read back
+  from every device with the standings of that moment, ties and a check-in a minute
+  before included; `push.top_3` of the overview; nothing about it in `/api/state`);
+  one-time messages (also with `{top_3}`) over several runs with more
   devices than one run sends and none twice, not to a device turned on later; 404/410
   and 5-failure removal; removal of a member and both resets; that no payload or export
   carries an endpoint or a key (the JSON is walked); and the real `scheduled()` entry

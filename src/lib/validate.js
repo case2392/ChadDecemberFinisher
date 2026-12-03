@@ -2,6 +2,7 @@
 // naming the field and explaining the problem in words that can be shown to the user.
 
 import { canonicalTimeZone, diffDays, isValidDate, isValidTime } from './dates.js';
+import { TOP_3 } from './push-text.js';
 import { TIERS } from './scoring.js';
 
 const MAX_CHALLENGE_DAYS = 62;
@@ -196,12 +197,16 @@ export function cleanReminderTime(value, field = 'time') {
   return value;
 }
 
-/** The text of a notification: one line, 1 to 160 characters. */
+/**
+ * The text of a notification: one line, 1 to 160 characters, and {top_3} at most once
+ * (the standings it brings are long, and a push can carry only so much).
+ */
 export function cleanPushMessage(value, field = 'message') {
   if (value === undefined || value === null) throw new ValidationError(field, 'Write the message.');
   const message = singleLine(field, 'The message', value);
   if (message === '') throw new ValidationError(field, 'Write the message.');
   requireMaxLength(field, 'The message', message, MAX_PUSH_MESSAGE_LENGTH);
+  if (message.split(TOP_3).length > 2) throw new ValidationError(field, `Use ${TOP_3} only once in a message.`);
   return message;
 }
 

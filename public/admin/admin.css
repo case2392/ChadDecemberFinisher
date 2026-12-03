@@ -531,7 +531,8 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .phone-text { flex: 1; min-width: 0; }
 .phone-app { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.3; letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-3); }
 .phone-title { margin-top: 2px; font-size: 14.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
-.phone-body { font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+/* pre-line: {top_3} fills in the standings a line each, and the phone shows those line breaks. */
+.phone-body { font-size: 14.5px; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
 .phone-body.is-empty { color: var(--text-3); }
 .notif-preview .preview-note { margin-top: 8px; padding: 0 2px; }
 

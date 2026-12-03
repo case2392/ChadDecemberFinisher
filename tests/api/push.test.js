@@ -238,6 +238,7 @@ describe('the organizer\'s automatic notifications', () => {
       [{ ...valid, time: '7:00' }, 'time'], [{ ...valid, time: 1900 }, 'time'], [{ ...valid, time: undefined }, 'time'],
       [{ ...valid, message: '' }, 'message'], [{ ...valid, message: '   ' }, 'message'], [{ ...valid, message: 'x'.repeat(161) }, 'message'],
       [{ ...valid, message: 7 }, 'message'], [{ ...valid, message: 'x'.repeat(150) + '\u0007' }, 'message'],
+      [{ ...valid, message: 'Leaders: {top_3} Again: {top_3}' }, 'message'],
       [{ ...valid, audience: 'admins' }, 'audience'], [{ ...valid, audience: undefined }, 'audience'],
       [{ ...valid, enabled: 'yes' }, 'enabled'], [{ ...valid, sent_today: 3 }, 'sent_today'],
     ];
@@ -280,7 +281,10 @@ describe('one-time messages', () => {
     expectOk(await admin.post('/api/admin/reset', { scope: 'participants', confirm: 'RESET' }));
     const error = expectError(await admin.post('/api/admin/push/messages', { message: 'Anyone there?' }), 409, 'conflict');
     assert.match(error.message, /Nobody has notifications on/);
-    for (const [body, field] of [[{}, 'message'], [{ message: '' }, 'message'], [{ message: 'x'.repeat(161) }, 'message'], [{ message: 'Hi.', to: 'all' }, 'to']]) {
+    for (const [body, field] of [
+      [{}, 'message'], [{ message: '' }, 'message'], [{ message: 'x'.repeat(161) }, 'message'], [{ message: 'Hi.', to: 'all' }, 'to'],
+      [{ message: '{top_3} {top_3}' }, 'message'],
+    ]) {
       assert.equal(expectError(await admin.post('/api/admin/push/messages', body), 400, 'bad_request').field, field);
     }
   });

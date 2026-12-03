@@ -3,7 +3,7 @@
 // check-in day at its own time: add, edit, switch off and on, delete), and one-time
 // messages that go out straight away, with how the recent ones are getting on.
 // A message may hold two placeholders, filled in for each member when it is sent:
-// {first_name} and {top_3} (the top three on the leaderboard, as a sentence).
+// {first_name} and {top_3} (the top three on the leaderboard, with medals, a line each).
 
 import { api } from './api.js';
 import { confirmAction, openDialog } from './dialog.js';
@@ -20,10 +20,11 @@ const LATEST = 23 * 60;
 const STEP = 15;
 const FIRST_NAME = '{first_name}';
 const TOP_3 = '{top_3}';
-// Either placeholder, as one pattern: filling both in one pass means the words put in for
-// one (a name, the standings) are never read as a placeholder themselves.
-const PLACEHOLDERS = /\{first_name\}|\{top_3\}/gu;
-const TIP = `Tip: ${FIRST_NAME} is replaced with each member's first name, and ${TOP_3} with the top three on the leaderboard when it's sent.`;
+// Either placeholder, as one pattern. Split with it, a message's placeholders are every
+// second part, so both are filled in one pass and the words put in for one (a name, the
+// standings) are never read as a placeholder themselves.
+const PLACEHOLDERS = /(\{first_name\}|\{top_3\})/u;
+const TIP = `Tip: ${FIRST_NAME} is replaced with each member's first name, and ${TOP_3} with the top three on the leaderboard, with medals, when it's sent.`;
 // What the preview says, under a message with {top_3} in it, about the standings it shows.
 const STANDINGS_NOTE = "The standings are filled in when it's sent.";
 // What a member's phone calls the app once it is on the Home Screen (the manifest's short_name).
@@ -70,6 +71,8 @@ function tidy(text) {
 function messageProblem(text) {
   if (text === '') return 'Write the message.';
   if (characterCount(text) > MAX_MESSAGE_LENGTH) return `The message can be at most ${MAX_MESSAGE_LENGTH} characters long.`;
+  // The standings are long: the server takes them once per message.
+  if (text.split(TOP_3).length > 2) return `Use ${TOP_3} only once in a message.`;
   return null;
 }
 
@@ -89,18 +92,37 @@ function zoneWords(phase) {
 
 /** The message as written, with each {first_name} and {top_3} marked so it reads as a placeholder. */
 function messageWithTokens(text) {
-  // With the pattern in a capture group, the placeholders are every second part.
-  return text.split(/(\{first_name\}|\{top_3\})/u)
-    .map((part, index) => (index % 2 === 1 ? h('span', { class: 'token' }, part) : part));
+  return text.split(PLACEHOLDERS).map((part, index) => (index % 2 === 1 ? h('span', { class: 'token' }, part) : part));
 }
 
 /**
- * The message as a member reads it: `{first_name}` becomes `name` and `{top_3}` the
- * standings, in one pass (a name such as "$&" or "{top_3}" stays exactly as written).
- * Without standings to show, {top_3} is left as it is.
+ * The message as a member reads it, filled in the way the server fills it
+ * (src/lib/push-text.js): `{first_name}` becomes `name` and `{top_3}` the standings,
+ * which always stand on lines of their own. The space before them, when something comes
+ * first, becomes a line break, and so does the space after them, when something follows;
+ * at the very start or end nothing is added. One pass: a name such as "$&" or "{top_3}"
+ * stays exactly as written. Without standings to show, {top_3} is left as it is.
  */
 function fillIn(text, name, standings) {
-  return text.replace(PLACEHOLDERS, (token) => (token === FIRST_NAME ? name : standings ?? token));
+  let filled = '';
+  let afterStandings = false;
+  text.split(PLACEHOLDERS).forEach((part, index) => {
+    if (index % 2 === 1 && part === TOP_3 && standings !== null) {
+      filled = filled.trimEnd();
+      filled += `${filled === '' ? '' : '\n'}${standings}`;
+      afterStandings = true;
+      return;
+    }
+    let words = index % 2 === 1 && part === FIRST_NAME ? name : part;
+    if (afterStandings) {
+      words = words.trimStart();
+      if (words === '') return;
+      filled += '\n';
+      afterStandings = false;
+    }
+    filled += words;
+  });
+  return filled;
 }
 
 /**

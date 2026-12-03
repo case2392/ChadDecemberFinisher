@@ -2,6 +2,7 @@
 // database or the clock; callers pass in what they loaded.
 
 import { computePhase, dateInZone, isChallengeDay } from './dates.js';
+import { topThreeText } from './push-text.js';
 import { buildScoring, currentStreak, rankUsers, streakAnchor } from './scoring.js';
 
 const FEED_LENGTH = 20;
@@ -138,14 +139,16 @@ export function adminProfile(user, { anchor }, nowIso, avatars, pushDevices = ne
 /**
  * `push` of the organizer's overview: whether push is set up, how many members and
  * devices have notifications on, the automatic notifications with how many devices
- * took each today, and the newest one-time messages. Never an endpoint or a key.
+ * took each today, the newest one-time messages, and what {top_3} would say now, from
+ * `users` (everyone's points and days). Never an endpoint or a key.
  */
-export function pushOverview({ configured, deviceRows, scheduleRows, sentRows, messageRows, today }) {
+export function pushOverview({ configured, deviceRows, scheduleRows, sentRows, messageRows, today, users }) {
   const sentToday = new Map(sentRows.filter((row) => row.date === today).map((row) => [row.schedule_id, row.sent]));
   return {
     configured,
     members: deviceRows.length,
     devices: deviceRows.reduce((sum, row) => sum + row.devices, 0),
+    top_3: topThreeText(users),
     schedules: scheduleRows.map((row) => ({
       id: row.id,
       time: row.time,

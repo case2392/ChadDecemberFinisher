@@ -361,6 +361,26 @@ Everything below is in the organizer panel.
     go out at once and the rest at 25 a minute, so 38 members with a phone each have it
     within about two minutes. The recent messages below show how far each has got (sent,
     failed, still sending). Up to 20 messages a day.
+  - *The noon leaderboard.* To send everyone the top three at noon every day: "Add an
+    automatic notification", time 12:00 PM, "Everyone with notifications on", and as the
+    whole message `{top_3}` (tap "Add top 3" under the message box instead of typing the
+    braces), then "Add notification". At noon each phone shows the challenge's title
+    and, under it, the top three as the leaderboard has them at that moment:
+
+    ```
+    December Finisher
+    🥇 Destiny Shelman 31 points
+    🥈 Jonas Gipson 30 points
+    🥉 Madison Spangler 29 points
+    ```
+
+    Tapping it opens the leaderboard. The medals follow the leaderboard's ranks: two
+    people tied for first both get 🥇 and the next one 🥉, and when more people share
+    third place than fit, a last line says how many ("+2 more tied with 29 points").
+    Before anyone has a point it says "Nobody has scored yet." `{top_3}` works in one-time
+    messages too, and with words around it ("Noon standings: {top_3} Keep going!"): the
+    standings always get lines of their own. A message can hold it once. The preview
+    shows the standings as they are now; what is sent is worked out when it goes out.
   - *A member says they get nothing.* Their row's edit dialog says "Notifications: on (N
     devices)" or "off". If off, they turn it on again (on an iPhone, from the Home
     Screen app). If on, they can press "Send a test notification" under Account
@@ -500,7 +520,8 @@ database rows read and 100,000 rows written. They start again at 00:00 UTC, whic
   the allowance. A minute with nothing to send reads a couple of dozen rows (the
   settings it needs and the automatic notifications): about 30,000 a day, under 1% of
   the allowance. A push costs a few rows written, and a run sends at most 25, so a whole
-  team's evening reminder is far inside the limits.
+  team's evening reminder is far inside the limits. A run that sends `{top_3}` also
+  reads one row per member, once, whatever it sends.
 - *Profile photos.* Every page that lists people reads one more row for each member who
   has (or once had) a photo, never the photo itself. A photo is fetched once per device
   and then kept by the browser until it changes, so photos add little to the requests.

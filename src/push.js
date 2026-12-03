@@ -9,15 +9,17 @@
 // devices to send to (at most PUSH_PER_RUN, in one statement per kind, never one per
 // member), send to them in parallel, and record the answers in one batch. Claims are
 // final: a device claimed for a notification is never sent it again, by this run or
-// another one running beside it, whatever the push service answered.
+// another one running beside it, whatever the push service answered. A run that sends
+// a text with {top_3} in it reads the standings in the same batch as its claims.
 
 import { DEFAULT_SETTINGS } from './defaults.js';
 import { decodeBase64Url } from './lib/base64url.js';
 import { addDays, dateInZone } from './lib/dates.js';
 import { dueSchedules } from './lib/push-schedule.js';
 import { allowedEndpoint } from './lib/push-subscription.js';
-import { automaticNotification, messageNotification } from './lib/push-text.js';
+import { TOP_3, automaticNotification, messageNotification, topThreeText } from './lib/push-text.js';
 import { encryptPayload, importVapidKeys, vapidAuthorization, vapidToken } from './lib/webpush.js';
+import { publicUsersQuery } from './store.js';
 
 /** The `sub` of every VAPID token unless VAPID_SUBJECT names another. A web address, not an email. */
 export const DEFAULT_VAPID_SUBJECT = 'https://decemberfinisher.com';
@@ -116,6 +118,8 @@ export async function sendPush(config, device, notification, { ttl, topic = null
 /**
  * The one statement an idle run costs: the settings a run needs, the enabled automatic
  * notifications, and the oldest one-time message still being sent. A few rows at most.
+ * Of each automatic notification it says whether its text holds {top_3} (`top_3`, 1 or
+ * 0), so that a run knows before it claims anything whether it needs the standings.
  */
 function lookStatement(db) {
   return db.prepare(
@@ -123,11 +127,11 @@ function lookStatement(db) {
        (SELECT json_group_array(json_array(key, value)) FROM settings
          WHERE key IN (SELECT value FROM json_each(?1))) AS settings,
        (SELECT json_group_array(json_object('id', id, 'time', time, 'audience', audience, 'done_on', done_on,
-                 'updated_at', updated_at))
+                 'updated_at', updated_at, 'top_3', instr(message, ?2) > 0))
          FROM push_schedules WHERE enabled = 1) AS schedules,
        (SELECT json_object('id', id, 'body', body, 'last_subscription_id', last_subscription_id)
          FROM push_messages WHERE finished_at IS NULL ORDER BY id LIMIT 1) AS message`,
-  ).bind(JSON.stringify(TICK_SETTINGS));
+  ).bind(JSON.stringify(TICK_SETTINGS), TOP_3);
 }
 
 function tickSettings(json) {
@@ -287,6 +291,10 @@ function resultStatements(db, { nowIso, today, outcomes, finished, message }) {
  * of a one-time message, at most `limit` pushes in all. `automatic: false` sends only
  * the message (the first part, right after the organizer writes one).
  *
+ * When a due automatic notification or the message has {top_3} in it, the run reads
+ * everyone's points with its claims, in the same batch, and every push of the run
+ * shows the standings as they were then. Any other run reads nothing more.
+ *
  * Resolves to `{ attempted, sent, failed, removed, automatic, messages }`: pushes
  * tried, accepted, not accepted, devices removed, and how many of the pushes were
  * automatic notifications and one-time messages. A run that tried any push writes one
@@ -315,12 +323,20 @@ export async function runPushTick({
       db.prepare('DELETE FROM push_schedule_sends WHERE date < ?').bind(addDays(today, -1)),
     );
   }
-  if (message) claims.push(claimMessageStatement(db, { message, limit, today, claim }));
+  const messageAt = message ? claims.push(claimMessageStatement(db, { message, limit, today, claim })) - 1 : -1;
+  const showsStandings = due.some((schedule) => schedules.get(schedule.id).top_3) || Boolean(message?.body.includes(TOP_3));
+  const usersAt = showsStandings ? claims.push(publicUsersQuery(db)) - 1 : -1;
   const results = await db.batch(claims);
 
   const claimedScheduleIds = due.length > 0 ? results[0].results.map((row) => row.schedule_id) : [];
   const automaticRows = due.length > 0 ? results[1].results : [];
-  const messageRows = message ? results.at(-1).results : [];
+  const messageRows = message ? results[messageAt].results : [];
+  // Worked out once, for every push of the run.
+  let standings = usersAt >= 0 ? topThreeText(results[usersAt].results) : null;
+  if (standings === null && automaticRows.some((row) => row.message.includes(TOP_3))) {
+    // The organizer put {top_3} into a notification between the two reads of this run.
+    standings = topThreeText((await publicUsersQuery(db).all()).results);
+  }
   const finished = finishedSchedules(due, claimedScheduleIds, limit)
     .map((schedule) => ({ id: schedule.id, updated_at: schedules.get(schedule.id).updated_at }));
   if (message) message.finished = messageRows.length < limit - claimedScheduleIds.length;
@@ -329,12 +345,14 @@ export async function runPushTick({
     ...automaticRows.map((row) => ({
       row,
       scheduleId: row.schedule_id,
-      notification: automaticNotification({ id: row.schedule_id, message: row.message, audience: row.audience }, row.name, settings.title),
+      notification: automaticNotification(
+        { id: row.schedule_id, message: row.message, audience: row.audience }, row.name, settings.title, standings,
+      ),
       options: { ttl: PUSH_TTL.automatic, topic: `auto-${row.schedule_id}`, fetcher },
     })),
     ...messageRows.map((row) => ({
       row,
-      notification: messageNotification(message, row.name, settings.title),
+      notification: messageNotification(message, row.name, settings.title, standings),
       options: { ttl: PUSH_TTL.message, fetcher },
     })),
   ];
