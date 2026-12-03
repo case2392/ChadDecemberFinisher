@@ -86,6 +86,18 @@ function browserKeys() {
   return { p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url') };
 }
 
+/**
+ * A browser key written in standard base64 with a "+" or "/" in it, which base64url never
+ * has. (About one random key in fifteen has neither; its standard base64 then differs only
+ * by "=" padding, which is allowed, so such a key would not test the alphabet.)
+ */
+function standardBase64Key() {
+  for (;;) {
+    const standard = Buffer.from(browserKeys().p256dh, 'base64url').toString('base64');
+    if (/[+/]/.test(standard)) return standard;
+  }
+}
+
 function refusal(body, options) {
   try {
     cleanSubscription(body, options);
@@ -123,7 +135,7 @@ describe('a subscription', () => {
       [{ endpoint, keys: { ...keys, extra: 'x' } }, 'keys.extra'],
       [{ endpoint, keys: { ...keys, p256dh: keys.p256dh.slice(0, -4) } }, 'keys.p256dh'],
       [{ endpoint, keys: { ...keys, p256dh: wrongKey.toString('base64url') } }, 'keys.p256dh'],
-      [{ endpoint, keys: { ...keys, p256dh: Buffer.from(keys.p256dh, 'base64url').toString('base64') } }, 'keys.p256dh'],
+      [{ endpoint, keys: { ...keys, p256dh: standardBase64Key() } }, 'keys.p256dh'],
       [{ endpoint, keys: { ...keys, auth: `${keys.auth}AAAA` } }, 'keys.auth'],
       [{ endpoint, keys: { ...keys, auth: 12 } }, 'keys.auth'],
     ];

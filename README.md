@@ -247,7 +247,12 @@ restart brings it back. Nothing else is touched. The deploy also turns on the
 once-a-minute cron trigger; until the two VAPID secrets are set, each run returns at
 once without reading anything. Setting the secrets needs no deploy of its own. Rolling
 back is safe: the version before ignores the new tables (the next deploy of this one
-does not recreate the reminder).
+does not recreate the reminder). The cron trigger is not part of a version, though:
+neither `wrangler rollback` nor a deploy of the older code (whose `wrangler.jsonc` has
+no `triggers`) removes it, and the older code has no handler for it, so every minute's
+run would end in an error. After rolling back, delete the trigger in the Worker's
+settings in the Cloudflare dashboard (Trigger Events), or deploy the older code once
+with `"triggers": { "crons": [] }` in its `wrangler.jsonc`.
 
 ### First-run checklist in the organizer panel
 
