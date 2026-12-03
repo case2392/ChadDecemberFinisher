@@ -23,10 +23,10 @@ const overview = async (client = challenge.admin) => expectOk(await client.get('
 const save = (client, date, ids, options) => client.put(`/api/checkins/${date}`, { activities: ids }, options);
 const findUser = (body, id) => body.users.find((user) => user.id === id);
 
-const OVERVIEW_KEYS = ['activities', 'admin_password_source', 'ok', 'phase', 'scoring', 'settings', 'stats', 'users'];
+const OVERVIEW_KEYS = ['activities', 'admin_password_source', 'ok', 'phase', 'push', 'scoring', 'settings', 'stats', 'users'];
 const ADMIN_USER_KEYS = [
   'avatar_url', 'best_streak', 'days', 'email', 'goal', 'id', 'joined_at', 'last_active_at', 'last_date', 'locked', 'name',
-  'points', 'rank', 'streak',
+  'points', 'push_devices', 'rank', 'streak',
 ];
 
 describe('organizer sign-in', () => {
@@ -39,6 +39,8 @@ describe('organizer sign-in', () => {
       ['GET', '/api/admin/users/1/checkins'],
       ['PUT', '/api/admin/users/1/checkins/2026-12-10'], ['GET', '/api/admin/export?type=leaderboard'],
       ['POST', '/api/admin/recompute'], ['POST', '/api/admin/reset'], ['PUT', '/api/admin/password'],
+      ['POST', '/api/admin/push/schedules'], ['PATCH', '/api/admin/push/schedules/1'], ['DELETE', '/api/admin/push/schedules/1'],
+      ['POST', '/api/admin/push/messages'],
       ['GET', '/api/admin/anything-else'], ['DELETE', '/api/admin/anything-else/1'],
     ];
     for (const [method, path] of routes) {
@@ -111,7 +113,7 @@ describe('the overview', () => {
     assert.deepEqual(user, {
       id: person.id, name: person.name, avatar_url: null, email: person.email, goal: '', points: 6, days: 1, streak: 1,
       best_streak: 1, rank: user.rank, last_date: '2026-12-09', joined_at: at('2026-12-09'),
-      last_active_at: at('2026-12-09'), locked: false,
+      last_active_at: at('2026-12-09'), locked: false, push_devices: 0,
     });
     assert.deepEqual(body.users.map((entry) => entry.id), state.leaderboard.map((row) => row.id), 'leaderboard order');
     assert.deepEqual(body.users.map((entry) => entry.rank), state.leaderboard.map((row) => row.rank));

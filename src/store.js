@@ -152,6 +152,57 @@ export function clearAvatarStatement(db, userId, nowIso) {
   return db.prepare("UPDATE avatars SET bytes = 0, data = '', updated_at = ?2 WHERE user_id = ?1 AND bytes > 0").bind(userId, nowIso);
 }
 
+// Push notifications. Every query here reads counts, times and texts only: a device's
+// endpoint and keys are read by the routes that send to it and nowhere else.
+
+/** `{ time }` of every enabled reminder for members who have not checked in, earliest first. */
+export function reminderTimesQuery(db) {
+  return db.prepare(
+    "SELECT DISTINCT time FROM push_schedules WHERE enabled = 1 AND audience = 'not_checked_in' ORDER BY time",
+  );
+}
+
+/** `{ user_id, devices }` for every member with notifications on somewhere. */
+export function pushDeviceCountsQuery(db) {
+  return db.prepare('SELECT user_id, COUNT(*) AS devices FROM push_subscriptions GROUP BY user_id');
+}
+
+/** The same for one member: no row when they have none. */
+export function userPushDevicesQuery(db, userId) {
+  return db.prepare('SELECT user_id, COUNT(*) AS devices FROM push_subscriptions WHERE user_id = ? GROUP BY user_id').bind(userId);
+}
+
+/** The organizer's automatic notifications, in the order of their times. */
+export function pushSchedulesQuery(db) {
+  return db.prepare('SELECT id, time, message, audience, enabled FROM push_schedules ORDER BY time, id');
+}
+
+/**
+ * `{ schedule_id, date, sent }`: how many devices took each automatic notification, per
+ * date from `sinceDate` on (older rows are removed by the cron run anyway).
+ */
+export function pushScheduleSentQuery(db, sinceDate) {
+  return db.prepare(
+    `SELECT schedule_id, date, COUNT(*) AS sent FROM push_schedule_sends
+     WHERE date >= ? AND result = 'sent' GROUP BY schedule_id, date`,
+  ).bind(sinceDate);
+}
+
+/**
+ * The newest one-time messages and how far each has got. `pending` counts the devices
+ * still waiting for one that is being sent: those that had notifications on when it
+ * was written and have not had it yet.
+ */
+export function pushMessagesQuery(db, limit) {
+  return db.prepare(
+    `SELECT m.id, m.body, m.created_at, m.total, m.sent, m.failed,
+       CASE WHEN m.finished_at IS NULL
+            THEN (SELECT COUNT(*) FROM push_subscriptions s WHERE s.id <= m.last_subscription_id AND s.message_id < m.id)
+            ELSE 0 END AS pending
+     FROM push_messages m ORDER BY m.id DESC LIMIT ?`,
+  ).bind(limit);
+}
+
 export function recentCheckinsQuery(db, limit) {
   return db.prepare(
     `SELECT user_id, date, acts, points, daily_count, extra_count, updated_at

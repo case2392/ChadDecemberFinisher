@@ -1,10 +1,11 @@
 // December Finisher — participant app entry point: loads the challenge, routes between
 // the four views by URL hash, keeps the page fresh, and owns the bits of chrome around
-// the views (tab bar, announcement, connection notice).
+// the views (tab bar, announcement, connection notice) and the one-time questions.
 
 import { createCheckinSaver } from './js/checkin-saver.js';
 import { el, fill, icon } from './js/dom.js';
 import { monthName, weekdayDate } from './js/format.js';
+import { forgetBeforeSignOut, isStandalone, registerServiceWorker, resyncSubscription } from './js/reminders.js';
 import {
   hasSignedInBefore, loadEverything, now, refreshMe, refreshState, saveCheckin, signOut, store, subscribe,
 } from './js/store.js';
@@ -16,6 +17,7 @@ import { createMeView } from './js/views/me.js';
 import { createPhotoPrompt } from './js/views/photo-prompt.js';
 import { createPhotoSheet } from './js/views/photo.js';
 import { createProfileSheet } from './js/views/profile.js';
+import { createRemindersSheet } from './js/views/reminders-sheet.js';
 import { createRulesView } from './js/views/rules.js';
 import { createTodayView } from './js/views/today.js';
 
@@ -25,6 +27,10 @@ const LONGEST_TIMER_MS = 3_600_000;
 const BOUNDARY_RETRY_MS = [1_000, 2_000, 5_000, 15_000, 30_000];
 const DISMISSED_ANNOUNCEMENT_KEY = 'df:dismissed-announcement';
 const TOAST_LABEL_LENGTH = 48;
+
+// Run as an app from the Home Screen, the page clears the status bar (see styles.css).
+if (isStandalone()) document.documentElement.classList.add('is-standalone');
+registerServiceWorker();
 
 const main = document.getElementById('main');
 const notices = document.getElementById('notices');
@@ -94,20 +100,31 @@ const saver = createCheckinSaver({
 });
 saver.subscribe(renderSaveFailure);
 
-const photoPrompt = createPhotoPrompt({
-  choosePhoto: photoSheet.choose,
-  isSaving: () => saver.hasUnsaved() || saver.isFailing(),
-});
-/** The member the one-time photo question was last considered for. */
+const isSaving = () => saver.hasUnsaved() || saver.isFailing();
+const photoPrompt = createPhotoPrompt({ choosePhoto: photoSheet.choose, isSaving });
+const remindersSheet = createRemindersSheet({ isSaving });
+/** The member the one-time questions were last considered for. */
 let promptConsideredFor = null;
 
-/** A member who has just come in (back to the app, or by signing in) may be asked for a photo once. */
-function considerPhotoPrompt() {
+/**
+ * A member who has just come in (back to the app, or by signing in) may be asked once
+ * about reminders, and otherwise once for a photo: never both in one page load. Their
+ * notification subscription, if this device has one, is sent to the server again when
+ * it is due (once a day).
+ */
+async function considerPrompts() {
   const memberId = store.me?.user.id ?? null;
   if (memberId === promptConsideredFor) return;
   promptConsideredFor = memberId;
-  if (memberId === null) photoPrompt.withdraw();
-  else photoPrompt.offer();
+  if (memberId === null) {
+    photoPrompt.withdraw();
+    remindersSheet.withdraw();
+    return;
+  }
+  const { push } = store.state;
+  if (push?.enabled) resyncSubscription(memberId, push.public_key);
+  const remindersOffered = await remindersSheet.offer();
+  if (!remindersOffered && promptConsideredFor === memberId) photoPrompt.offer();
 }
 
 // ---------------------------------------------------------------- routing
@@ -122,6 +139,8 @@ async function handleSignOut() {
   landing = { signedIn: false, hash: 'board' };
   try {
     await saver.flush();
+    // While still signed in: this device stops getting the member's notifications.
+    await forgetBeforeSignOut();
     await signOut();
     toast('You are signed out.');
   } catch (error) {
@@ -148,7 +167,7 @@ function resolveRoute() {
 function createView(route) {
   switch (route.view) {
     case 'today': return createTodayView({ saver, openDate: route.extra });
-    case 'me': return createMeView({ navigate, signOut: handleSignOut, choosePhoto: photoSheet.choose });
+    case 'me': return createMeView({ navigate, signOut: handleSignOut, choosePhoto: photoSheet.choose, remindersSheet });
     case 'rules': return createRulesView();
     case 'auth': return createAuthView({ mode: route.mode, landAfterSignIn: (hash) => { landing = hash ? { signedIn: true, hash } : null; } });
     default: return createBoardView({ openProfile: profileSheet.open });
@@ -313,7 +332,7 @@ function onStoreChange() {
   renderConnection();
   watchPhaseBoundary();
   render();
-  considerPhotoPrompt();
+  considerPrompts();
 }
 
 function showStartupError(error) {
@@ -344,6 +363,7 @@ async function start() {
     profileSheet.close();
     photoSheet.close();
     photoPrompt.withdraw();
+    remindersSheet.withdraw();
     render({ addressChanged: true });
   });
   // The address hash is the route, so "skip to content" moves focus without touching it.

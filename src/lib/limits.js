@@ -7,10 +7,15 @@
 // Guessing a PIN is stopped per account, by the lockout in src/auth.js, not here.
 // A profile photo is the one large thing anyone can store, so uploads have a limit of
 // their own; a person changes theirs a handful of times at most.
+// Turning notifications on is done once per device, and a test notification on request;
+// an organizer's one-time messages are a few a day at most, and each reaches everyone.
 
 export const RATE_LIMITS = {
   join: { max: 200, windowSeconds: 3600 },
   login: { max: 300, windowSeconds: 15 * 60 },
   admin_login: { max: 10, windowSeconds: 15 * 60 },
   avatar: { max: 100, windowSeconds: 3600 },
+  push: { max: 60, windowSeconds: 3600 },
+  push_test: { max: 10, windowSeconds: 3600 },
+  admin_push: { max: 20, windowSeconds: 86_400 },
 };

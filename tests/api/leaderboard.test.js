@@ -227,8 +227,9 @@ describe('phase and scoring', () => {
   test('the state has exactly the documented sections and settings', async () => {
     const state = await getState();
     assert.deepEqual(Object.keys(state).sort(), [
-      'activities', 'feed', 'leaderboard', 'ok', 'phase', 'scoring', 'server_time', 'session_hint', 'settings', 'stats',
+      'activities', 'feed', 'leaderboard', 'ok', 'phase', 'push', 'scoring', 'server_time', 'session_hint', 'settings', 'stats',
     ]);
+    assert.deepEqual(Object.keys(state.push).sort(), ['enabled', 'public_key', 'reminder_times']);
     assert.deepEqual(Object.keys(state.settings).sort(), [
       'announcement', 'checkin_open_time', 'end_date', 'eyebrow', 'grace_days', 'join_code_required', 'kickoff_time',
       'prize_1', 'prize_2', 'prize_3', 'registration_open', 'start_date', 'subtitle', 'tagline', 'timezone', 'title',

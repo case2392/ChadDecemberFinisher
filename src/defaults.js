@@ -62,6 +62,16 @@ const DEFAULT_LABELS = {
   ],
 };
 
+/**
+ * The automatic notification a database starts with, once: the evening reminder for
+ * members who have not checked in yet. `time` is local time in the challenge timezone.
+ */
+export const DEFAULT_PUSH_SCHEDULE = {
+  time: '19:00',
+  audience: 'not_checked_in',
+  message: "{first_name}, you haven't checked in today. Tap to log your activities.",
+};
+
 /** The organizer's activity list in seeding order: `{ tier, label, points, sort }`. */
 export const DEFAULT_ACTIVITIES = Object.entries(DEFAULT_LABELS).flatMap(([tier, labels]) =>
   labels.map((label, index) => ({ tier, label, points: DEFAULT_POINTS[tier], sort: index + 1 })));

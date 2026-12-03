@@ -10,3 +10,17 @@ ADMIN_PASSWORD=dev-admin-pass
 # PIN_PEPPER is the secret mixed into every PIN hash. Leave it unset locally. On the
 # deployed Worker it is set once (`npx wrangler secret put PIN_PEPPER`) and never
 # changed: a different value makes every PIN stop working.
+
+# Push notifications are on only when both VAPID keys are set (base64url: the 65-byte
+# public point and the 32-byte private key of one P-256 pair). Leave them out and the
+# site runs with notifications switched off. The two values below are the TEST-ONLY
+# pair from scripts/lib/test-vapid.mjs: they are public, so never use them for the
+# deployed Worker. Make a real pair once with this one line (Node 22), which prints both:
+#   node -e "crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']).then(async k=>{const j=await crypto.subtle.exportKey('jwk',k.privateKey);const p=Buffer.from(await crypto.subtle.exportKey('raw',k.publicKey)).toString('base64url');console.log('VAPID_PUBLIC_KEY='+p+'\nVAPID_PRIVATE_KEY='+j.d)})"
+# and set them with `npx wrangler secret put VAPID_PUBLIC_KEY` and
+# `npx wrangler secret put VAPID_PRIVATE_KEY`. Never change them casually: every device
+# that has notifications on is tied to the public key, and a new pair means every member
+# has to turn reminders on again. VAPID_SUBJECT is optional (default
+# https://decemberfinisher.com).
+VAPID_PUBLIC_KEY=BGjEVeGIUNZOsqbyhCL0bvz2G8yn_4RvAXCV1WKthmpM30N99ysbFAv5zte8kOqJtPA19XTtskWmnBJRrJNe-Uo
+VAPID_PRIVATE_KEY=cI_PF-3Kb-HyesysfTcQPjXozv6uH1PIgjUAGAorlNU

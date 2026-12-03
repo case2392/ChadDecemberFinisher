@@ -145,6 +145,17 @@ export function formatTally(value) {
   return new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 }
 
+/**
+ * A time of day written "HH:MM" (24-hour, as the server sends it) the way the app shows
+ * times: "19:00" → "7:00 PM", "09:15" → "9:15 AM". Written out rather than left to Intl,
+ * which puts a narrow no-break space before "PM" in some browsers and not in others.
+ */
+export function clockTime(hhmm) {
+  const [hours, minutes] = hhmm.split(':').map(Number);
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
 /** "just now", "12 min ago", "3 hr ago", then the date in the challenge's timezone. */
 export function timeAgo(iso, nowMs, timeZone) {
   const minutes = Math.floor((nowMs - Date.parse(iso)) / 60_000);

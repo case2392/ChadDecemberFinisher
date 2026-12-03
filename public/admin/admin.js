@@ -9,11 +9,12 @@ import { clearOverview, getOverview, loadOverview, overviewIsStale, subscribe } 
 import { busyWhile, toast } from './js/ui.js';
 import * as activities from './js/activities.js';
 import * as danger from './js/danger.js';
+import * as notifications from './js/notifications.js';
 import * as overview from './js/overview.js';
 import * as participants from './js/participants.js';
 import * as settings from './js/settings.js';
 
-const VIEWS = { overview, participants, activities, settings, danger };
+const VIEWS = { overview, participants, activities, settings, notifications, danger };
 const DEFAULT_VIEW = 'overview';
 
 const byId = (id) => document.getElementById(id);
@@ -153,12 +154,14 @@ function refreshIfStale() {
 /** Redraws the current section without taking the keyboard away from a field being typed in. */
 function renderKeepingFocus(data) {
   const focused = document.activeElement;
-  const selection = focused?.matches('input, textarea') ? [focused.selectionStart, focused.selectionEnd] : null;
+  // Only fields that hold text have a selection; a switch or a radio button has none.
+  const hasSelection = (node) => typeof node?.selectionStart === 'number';
+  const selection = hasSelection(focused) ? [focused.selectionStart, focused.selectionEnd] : null;
   VIEWS[currentView()].render(data);
   if (!focused?.id || focused.isConnected) return;
   const replacement = byId(focused.id);
   replacement?.focus();
-  if (selection && replacement?.matches('input, textarea')) replacement.setSelectionRange(...selection);
+  if (selection && hasSelection(replacement)) replacement.setSelectionRange(...selection);
 }
 
 subscribe((data) => {

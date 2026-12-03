@@ -116,6 +116,12 @@ export function plural(count, singular, pluralForm = `${singular}s`) {
   return `${formatNumber(count)} ${count === 1 ? singular : pluralForm}`;
 }
 
+/** A wall-clock time ("19:00", "05:15") the way the public site writes it: "7:00 PM", "5:15 AM". */
+export function formatClockTime(time) {
+  const [hours, minutes] = time.split(':').map(Number);
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
 /** Characters as a person counts them, so an emoji is one. Matches the server's limits. */
 export function characterCount(text) {
   return [...text].length;

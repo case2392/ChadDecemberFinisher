@@ -12,7 +12,7 @@ import {
 import { parseSettings, publicSettings, settingsQuery } from '../settings.js';
 import {
   activeActivitiesQuery, avatarHeadQuery, avatarImageQuery, avatarVersionsQuery, publicUserQuery, publicUsersQuery,
-  recentCheckinsQuery, userAvatarQuery, userCheckinsQuery,
+  recentCheckinsQuery, reminderTimesQuery, userAvatarQuery, userCheckinsQuery,
 } from '../store.js';
 
 const RECENT_CHECKINS = 20;
@@ -20,12 +20,13 @@ const RECENT_CHECKINS = 20;
 export async function getState(ctx) {
   // One round trip, and no scan of the check-ins table: standings come from the
   // aggregate columns on users, the feed from the newest few rows via the updated_at index.
-  const [settingsResult, activitiesResult, usersResult, recentResult, avatarsResult] = await ctx.db.batch([
+  const [settingsResult, activitiesResult, usersResult, recentResult, avatarsResult, remindersResult] = await ctx.db.batch([
     settingsQuery(ctx.db),
     activeActivitiesQuery(ctx.db),
     publicUsersQuery(ctx.db),
     recentCheckinsQuery(ctx.db, RECENT_CHECKINS),
     avatarVersionsQuery(ctx.db),
+    reminderTimesQuery(ctx.db),
   ]);
   const settings = parseSettings(settingsResult.results);
   const activities = activitiesResult.results;
@@ -44,7 +45,23 @@ export async function getState(ctx) {
     // Whether each session cookie came with the request (not whether it is still valid),
     // so a page can skip asking "who am I?" when the answer could only be a 401.
     session_hint: { participant: hasSessionCookie(ctx, 'user'), organizer: hasSessionCookie(ctx, 'admin') },
+    push: pushState(ctx.push ?? null, remindersResult.results),
   });
+}
+
+/**
+ * `push` of /api/state: whether this site can send notifications, the public key a
+ * browser subscribes with (null when it cannot), and the times of the daily reminders
+ * for members who have not checked in, earliest first ("HH:MM", challenge timezone).
+ * Off, it is `{ enabled: false, public_key: null, reminder_times: [] }`: no reminder is
+ * sent without the keys, so none is announced.
+ */
+function pushState(config, reminderRows) {
+  return {
+    enabled: config !== null,
+    public_key: config?.publicKey ?? null,
+    reminder_times: config === null ? [] : reminderRows.map((row) => row.time),
+  };
 }
 
 export async function getProfile(ctx, { id }) {

@@ -14,7 +14,7 @@ import {
 const TODAY = '2026-12-10';
 const TOMORROW = '2026-12-11';
 const NOW = at(TODAY, '20:00');
-const SECTIONS = ['overview', 'participants', 'activities', 'settings', 'danger'];
+const SECTIONS = ['overview', 'participants', 'activities', 'settings', 'notifications', 'danger'];
 // Enough people who have not logged today for the overview to fold its list away behind "Show all".
 const QUIET_NAMES = ['Abe Quiet', 'Cara Quiet', 'Dana Quiet', 'Eli Quiet', 'Finn Quiet', 'Gus Quiet', 'Hope Quiet', 'Ivo Quiet', 'June Quiet'];
 // WCAG 2.1: what a focus indicator (1.4.11) and text (1.4.3) need against their background.

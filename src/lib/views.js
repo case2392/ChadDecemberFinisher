@@ -109,7 +109,13 @@ export function ownProfile(user, { anchor }, avatars) {
   };
 }
 
-export function adminProfile(user, { anchor }, nowIso, avatars) {
+/** user id → how many devices have notifications on, from the rows of a device count query. */
+export function pushDeviceCounts(rows) {
+  return new Map(rows.map((row) => [row.user_id, row.devices]));
+}
+
+/** `pushDevices` is the map from pushDeviceCounts. */
+export function adminProfile(user, { anchor }, nowIso, avatars, pushDevices = new Map()) {
   return {
     id: user.id,
     name: user.name,
@@ -125,6 +131,38 @@ export function adminProfile(user, { anchor }, nowIso, avatars) {
     joined_at: user.created_at,
     last_active_at: user.last_active_at,
     locked: isLocked(user, nowIso),
+    push_devices: pushDevices.get(user.id) ?? 0,
+  };
+}
+
+/**
+ * `push` of the organizer's overview: whether push is set up, how many members and
+ * devices have notifications on, the automatic notifications with how many devices
+ * took each today, and the newest one-time messages. Never an endpoint or a key.
+ */
+export function pushOverview({ configured, deviceRows, scheduleRows, sentRows, messageRows, today }) {
+  const sentToday = new Map(sentRows.filter((row) => row.date === today).map((row) => [row.schedule_id, row.sent]));
+  return {
+    configured,
+    members: deviceRows.length,
+    devices: deviceRows.reduce((sum, row) => sum + row.devices, 0),
+    schedules: scheduleRows.map((row) => ({
+      id: row.id,
+      time: row.time,
+      message: row.message,
+      audience: row.audience,
+      enabled: row.enabled === 1,
+      sent_today: sentToday.get(row.id) ?? 0,
+    })),
+    messages: messageRows.map((row) => ({
+      id: row.id,
+      body: row.body,
+      created_at: row.created_at,
+      total: row.total,
+      sent: row.sent,
+      failed: row.failed,
+      pending: row.pending,
+    })),
   };
 }
 

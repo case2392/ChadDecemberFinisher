@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import { decodeBase64, encodeBase64 } from '../../src/lib/base64.js';
+import { decodeBase64Url, encodeBase64Url } from '../../src/lib/base64url.js';
 
 const bytes = (...values) => new Uint8Array(values);
 
@@ -35,5 +36,25 @@ describe('base64', () => {
       assert.equal(decodeBase64(text), null, JSON.stringify(text));
     }
     for (const value of [undefined, null, 42, ['/9j/'], { image: '/9j/' }]) assert.equal(decodeBase64(value), null, String(value));
+  });
+});
+
+describe('base64url', () => {
+  test('round-trips every byte value, written without padding in the URL-safe alphabet', () => {
+    const everyByte = Uint8Array.from({ length: 256 }, (_, index) => index);
+    const text = encodeBase64Url(everyByte);
+    assert.equal(text, Buffer.from(everyByte).toString('base64url'));
+    assert.match(text, /^[A-Za-z0-9_-]+$/);
+    assert.deepEqual(decodeBase64Url(text), everyByte);
+    assert.deepEqual(decodeBase64Url('-_8'), bytes(0xfb, 0xff));
+    assert.deepEqual(decodeBase64Url('-_8='), bytes(0xfb, 0xff), 'padding is allowed');
+    assert.equal(encodeBase64Url(bytes()), '');
+  });
+
+  test('anything else is not base64url', () => {
+    for (const text of ['+/8', '-_8 ', ' -_8', '-_\n8', 'Q', '-_8=x', 'QQ===', 'a$b', '{"a":1}']) {
+      assert.equal(decodeBase64Url(text), null, JSON.stringify(text));
+    }
+    for (const value of [undefined, null, 42, ['-_8']]) assert.equal(decodeBase64Url(value), null, String(value));
   });
 });

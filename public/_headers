@@ -14,3 +14,8 @@
 
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The service worker is checked for a new version on every visit, never kept from an
+# earlier one (the app also registers it with updateViaCache: "none").
+/sw.js
+  Cache-Control: no-cache

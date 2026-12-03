@@ -24,5 +24,6 @@
   // The workers.dev address stays on as a fallback.
   "workers_dev": true,
   "preview_urls": false,
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["* * * * *"] }
 }

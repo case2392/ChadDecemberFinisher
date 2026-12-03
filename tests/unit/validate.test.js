@@ -3,9 +3,9 @@ import { describe, test } from 'node:test';
 
 import { DEFAULT_SETTINGS } from '../../src/defaults.js';
 import {
-  ValidationError, cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBoolean, cleanEmail, cleanGoal,
-  cleanJoinCode, cleanName, cleanPin, cleanSettingsPatch, cleanTier, emailKey, joinCodesMatch, nameKey, parseIdList,
-  requireKnownFields,
+  PUSH_AUDIENCES, ValidationError, cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanAudience, cleanBoolean,
+  cleanEmail, cleanGoal, cleanJoinCode, cleanName, cleanPin, cleanPushMessage, cleanReminderTime, cleanSettingsPatch,
+  cleanTier, emailKey, joinCodesMatch, nameKey, parseIdList, requireKnownFields,
 } from '../../src/lib/validate.js';
 
 /** Asserts a ValidationError for `field` whose message is a full sentence a person could read. */
@@ -140,6 +140,28 @@ describe('activities', () => {
     assertInvalid(() => parseIdList('1,2', 'ids'), 'ids');
     assertInvalid(() => parseIdList([1, 'two'], 'ids'), 'ids');
     assertInvalid(() => parseIdList([0], 'ids'), 'ids');
+  });
+});
+
+describe('automatic notifications and messages', () => {
+  test('the time is HH:MM from 05:00 to 23:00, in steps of 15 minutes', () => {
+    for (const time of ['05:00', '05:15', '07:30', '12:45', '19:00', '22:45', '23:00']) assert.equal(cleanReminderTime(time), time);
+    for (const time of ['04:45', '23:15', '23:59', '00:00', '19:05', '19:10', '7:00', '19:00:00', '1900', 1900, '', null, undefined, '24:00']) {
+      assertInvalid(() => cleanReminderTime(time), 'time');
+    }
+  });
+
+  test('the message is one tidy line of 1 to 160 characters', () => {
+    assert.equal(cleanPushMessage('  Keep   going,\n{first_name}! '), 'Keep going, {first_name}!');
+    assert.equal(cleanPushMessage('x'.repeat(160)), 'x'.repeat(160));
+    assert.equal(cleanPushMessage('🔥'.repeat(160)), '🔥'.repeat(160), 'characters, not bytes');
+    for (const value of ['x'.repeat(161), '', '   ', null, undefined, 42, 'Bell\u0007']) assertInvalid(() => cleanPushMessage(value), 'message');
+  });
+
+  test('the audience is one of the two', () => {
+    assert.deepEqual(PUSH_AUDIENCES, ['not_checked_in', 'everyone']);
+    for (const audience of PUSH_AUDIENCES) assert.equal(cleanAudience(audience), audience);
+    for (const value of ['Everyone', 'all', '', null, undefined]) assertInvalid(() => cleanAudience(value), 'audience');
   });
 });
 

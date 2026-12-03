@@ -179,6 +179,39 @@ export function cleanBoolean(value, field, label) {
   return value;
 }
 
+/** Who an automatic notification goes to. */
+export const PUSH_AUDIENCES = ['not_checked_in', 'everyone'];
+const EARLIEST_REMINDER = '05:00';
+const LATEST_REMINDER = '23:00';
+const REMINDER_STEP_MINUTES = 15;
+const MAX_PUSH_MESSAGE_LENGTH = 160;
+
+/** The time of an automatic notification: HH:MM from 05:00 to 23:00, in steps of 15 minutes. */
+export function cleanReminderTime(value, field = 'time') {
+  const fits = isValidTime(value) && value >= EARLIEST_REMINDER && value <= LATEST_REMINDER
+    && Number(value.slice(3)) % REMINDER_STEP_MINUTES === 0;
+  if (!fits) {
+    throw new ValidationError(field, 'Choose a time from 05:00 to 23:00 in steps of 15 minutes, written as HH:MM, for example 19:00.');
+  }
+  return value;
+}
+
+/** The text of a notification: one line, 1 to 160 characters. */
+export function cleanPushMessage(value, field = 'message') {
+  if (value === undefined || value === null) throw new ValidationError(field, 'Write the message.');
+  const message = singleLine(field, 'The message', value);
+  if (message === '') throw new ValidationError(field, 'Write the message.');
+  requireMaxLength(field, 'The message', message, MAX_PUSH_MESSAGE_LENGTH);
+  return message;
+}
+
+export function cleanAudience(value, field = 'audience') {
+  if (!PUSH_AUDIENCES.includes(value)) {
+    throw new ValidationError(field, 'Choose who gets it: "not_checked_in" (members who have not checked in yet) or "everyone".');
+  }
+  return value;
+}
+
 export function cleanAdminPassword(value, field = 'new_password') {
   if (typeof value !== 'string' || value.length < MIN_ADMIN_PASSWORD_LENGTH) {
     throw new ValidationError(field, `The new password must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters long.`);

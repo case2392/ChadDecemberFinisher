@@ -5,7 +5,7 @@ import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from '../../src/defaults.js';
 import { buildScoring } from '../../src/lib/scoring.js';
 import {
   activityList, adminProfile, avatarUrl, avatarVersions, buildChallenge, buildFeed, buildLeaderboard, buildStats,
-  checkinsByDate, daysByDate, isLocked, ownProfile, publicProfile, streakContext,
+  checkinsByDate, daysByDate, isLocked, ownProfile, publicProfile, pushDeviceCounts, pushOverview, streakContext,
 } from '../../src/lib/views.js';
 import { adminSettings, parseSettings, publicSettings } from '../../src/settings.js';
 
@@ -158,8 +158,10 @@ describe('leaderboard and profiles', () => {
     assert.deepEqual(adminProfile(user, challenge, '2026-12-10T18:00:00.000Z', NO_PHOTOS), {
       id: 1, name: 'Sam', avatar_url: null, email: 'sam@example.com', goal: 'Finish', points: 20, days: 2, streak: 2,
       best_streak: 2, rank: 3, last_date: '2026-12-10', joined_at: '2026-11-30T12:00:00.000Z', last_active_at: null,
-      locked: false,
+      locked: false, push_devices: 0,
     });
+    const devices = pushDeviceCounts([{ user_id: 1, devices: 2 }, { user_id: 7, devices: 1 }]);
+    assert.equal(adminProfile(user, challenge, '2026-12-10T18:00:00.000Z', NO_PHOTOS, devices).push_devices, 2);
   });
 
   test('every shape of a participant carries the address of their photo, with its version, or null', () => {
@@ -276,5 +278,31 @@ describe('feed', () => {
   test('feed items carry no email or PIN material', () => {
     const text = JSON.stringify(buildFeed([checkinRow({})], users, ACTIVITIES, DEFAULT_SETTINGS));
     assert.equal(/example\.com|HASH|SALT/.test(text), false);
+  });
+});
+
+describe('the notifications part of the overview', () => {
+  test('counts members and devices, and reads sent_today for the challenge day only', () => {
+    const push = pushOverview({
+      configured: true,
+      deviceRows: [{ user_id: 1, devices: 2 }, { user_id: 4, devices: 1 }],
+      scheduleRows: [
+        { id: 3, time: '07:00', message: 'Morning!', audience: 'everyone', enabled: 0, endpoint: 'never read' },
+        { id: 1, time: '19:00', message: 'Check in.', audience: 'not_checked_in', enabled: 1 },
+      ],
+      sentRows: [{ schedule_id: 1, date: '2026-12-10', sent: 7 }, { schedule_id: 1, date: '2026-12-09', sent: 9 }],
+      messageRows: [{ id: 2, body: 'Hi', created_at: 'then', total: 3, sent: 1, failed: 0, pending: 2, last_subscription_id: 9 }],
+      today: '2026-12-10',
+    });
+    assert.deepEqual(push, {
+      configured: true,
+      members: 2,
+      devices: 3,
+      schedules: [
+        { id: 3, time: '07:00', message: 'Morning!', audience: 'everyone', enabled: false, sent_today: 0 },
+        { id: 1, time: '19:00', message: 'Check in.', audience: 'not_checked_in', enabled: true, sent_today: 7 },
+      ],
+      messages: [{ id: 2, body: 'Hi', created_at: 'then', total: 3, sent: 1, failed: 0, pending: 2 }],
+    });
   });
 });

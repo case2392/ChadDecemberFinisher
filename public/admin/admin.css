@@ -478,6 +478,109 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .save-status.is-saved { color: var(--ok); }
 #password-form { margin-top: 40px; }
 
+/* ---------- notifications ---------- */
+/* How many have them on: the same ruled band as the maximum score under Activities. */
+.push-status {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 10px 40px; flex-wrap: wrap;
+  padding: 14px 0 13px; border-top: 2px solid var(--text); border-bottom: 1px solid var(--ink-600);
+}
+.push-figure { font: 800 24px/1 var(--font-display); text-transform: uppercase; letter-spacing: 0.02em; text-wrap: balance; }
+.push-figure b { margin-right: 2px; font-size: 50px; line-height: 0.86; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.push-devices { color: var(--text-3); white-space: nowrap; }
+.push-how { max-width: 62ch; padding-bottom: 2px; font-size: 14px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
+.cols-push { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 48px; margin-top: 30px; align-items: start; }
+
+/* The automatic notifications: the time in display figures, then who gets it and what it says. */
+.sched-list { margin-top: 4px; }
+.sched-row {
+  display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 0 16px; align-items: start;
+  padding: 14px 0 6px; border-bottom: 1px solid var(--ink-600);
+}
+.sched-time { padding-top: 1px; font: 800 27px/1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sched-main { min-width: 0; }
+.sched-audience { font: 700 12.5px/1.2 var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ember); }
+.sched-message { margin-top: 5px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.sched-foot { display: flex; align-items: center; justify-content: space-between; gap: 2px 8px; flex-wrap: wrap; margin-top: 2px; }
+.sched-meta { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sched-switch { display: grid; justify-items: center; gap: 5px; padding-top: 1px; cursor: pointer; }
+.sched-state { font: 700 12px/1 var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ember); }
+.sched-row.is-off .sched-state, .sched-row.is-off .sched-audience { color: var(--text-3); }
+.sched-row.is-off .sched-time, .sched-row.is-off .sched-message { color: var(--text-2); }
+.sched-row.is-off .sched-message { font-weight: 400; }
+.switch[aria-busy="true"] { opacity: 0.6; cursor: progress; }
+.sched-add { margin-top: 16px; }
+.sched-add .hint { max-width: 52ch; margin-top: 8px; }
+.empty-state .sched-add { margin-top: 0; }
+.sched-when { margin-top: 10px; }
+/* {first_name} as written in a message: a placeholder, not words. */
+.token {
+  padding: 1px 3px; border-radius: 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  background: var(--ember-wash); color: var(--ember-lo);
+  font: 600 0.86em/1 var(--font-mono); white-space: nowrap;
+}
+
+/* A notification as a phone shows it: icon, app name, title and text on a sunken "screen". */
+.notif-preview { margin: 0; padding: 10px 12px 12px; border-radius: 16px; background: var(--ink-700); }
+.preview-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 9px; font-size: 13px; color: var(--text-3); }
+.preview-caption .caps { font-size: 12px; }
+.phone-notif {
+  display: flex; align-items: flex-start; gap: 11px; padding: 11px 13px 12px 11px;
+  border-radius: 14px; background: var(--ink-800); box-shadow: 0 0 0 1px var(--ink-600), 0 2px 6px rgba(60, 48, 20, 0.08);
+}
+.phone-icon { width: 38px; height: 38px; flex: none; border-radius: 9px; }
+.phone-text { flex: 1; min-width: 0; }
+.phone-app { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.3; letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-3); }
+.phone-title { margin-top: 2px; font-size: 14.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.phone-body { font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.phone-body.is-empty { color: var(--text-3); }
+
+/* Sending one now, and how the recent ones went. */
+.send-form { display: grid; gap: 16px; margin-top: 14px; }
+.send-form .form-error { margin-top: 0; }
+.send-form > .btn { justify-self: start; }
+.recent { margin-top: 28px; }
+.recent-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--text); }
+.recent-title { font: 700 12.5px/1.1 var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-2); }
+.msg-row { padding: 11px 0 10px; border-bottom: 1px solid var(--ink-600); }
+.msg-body { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.msg-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.msg-when { color: var(--text-3); }
+.msg-state {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 700 12.5px/1 var(--font-display); letter-spacing: 0.14em; text-transform: uppercase;
+}
+.msg-state i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.state-sent { color: var(--ok); }
+.state-sending { color: var(--ember); }
+.state-sending i { box-shadow: 0 0 0 4px var(--ember-wash); animation: pulse 1.6s var(--ease) infinite; }
+.state-failed { color: var(--danger); }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+/* A message quoted in a confirmation, and the preview above the question in one. */
+.quote { margin: 12px 0 0; padding: 4px 0 4px 14px; border-left: 3px solid var(--ink-500); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.dlg-body > .notif-preview + p { margin-top: 14px; }
+
+/* Push is not set up: one short note, and nothing else in the section. */
+.push-off {
+  display: flex; align-items: flex-start; gap: 14px; max-width: 720px; padding: 18px 20px 16px;
+  border: 1.5px solid var(--text); border-radius: var(--r-lg); background: var(--ink-800);
+  font-size: 15px; line-height: 1.5;
+}
+.push-off > .ic { width: 26px; height: 26px; margin-top: 1px; color: var(--text-2); }
+.push-off-title { margin-bottom: 6px; font: 800 22px/1.05 var(--font-display); text-transform: uppercase; letter-spacing: 0.01em; }
+.push-off .hint { margin-top: 8px; }
+
+/* In a member's edit dialog: whether they get notifications. */
+.push-line { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--ink-600); font-size: 14.5px; color: var(--text-2); }
+.push-line .ic { width: 17px; height: 17px; }
+
+/* A group of radio choices inside a form: its legend looks like any other field's label.
+   Two short choices sit side by side where there is room. */
+.legend { margin-bottom: 6px; padding: 0; font-size: 14px; font-weight: 600; }
+.form-grid .choices { margin-top: 0; }
+.choices-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choices-pair > .field-error { grid-column: 1 / -1; margin-top: 0; }
+
 /* ---------- danger zone ---------- */
 .zone { display: grid; grid-template-columns: minmax(0, 76ch) auto; justify-content: space-between; gap: 14px 40px; align-items: center; padding: 20px 0 22px; border-top: 2px solid var(--text); }
 .zone:last-child { border-bottom: 1px solid var(--ink-600); }
@@ -644,6 +747,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
   .tier-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px 40px; }
   .tier-cols > .tier-daily { grid-row: span 2; }
   .cols-overview { grid-template-columns: 1fr; gap: 30px; }
+  .cols-push { grid-template-columns: 1fr; gap: 34px; }
   .sort-pick { display: flex; }
 
   /* The table becomes a list of cards: one participant per block. */
@@ -739,6 +843,16 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
   .dlg-confirm .dlg-foot { flex-direction: column-reverse; align-items: stretch; }
   .dlg-confirm .dlg-foot .btn { flex: none; }
   .mini-stats > div { padding: 0 14px; }
+  .choices-pair { grid-template-columns: 1fr; }
+  /* The switch stays beside the time; the words take the full width beneath them. */
+  .sched-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding-top: 12px; }
+  .sched-time { grid-column: 1; grid-row: 1; align-self: center; font-size: 26px; }
+  .sched-switch { grid-column: 2; grid-row: 1; grid-auto-flow: column; align-items: center; gap: 10px; }
+  .sched-main { grid-column: 1 / -1; }
+  .push-figure { font-size: 21px; }
+  .push-figure b { font-size: 44px; }
+  .send-form > .btn { justify-self: stretch; }
+  .push-off { padding: 16px; }
   /* The photo's button moves under its words. */
   .photo-block { grid-template-columns: 64px minmax(0, 1fr); }
   .photo-block > .btn { grid-column: 2; justify-self: start; margin-top: 6px; }

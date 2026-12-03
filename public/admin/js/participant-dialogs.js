@@ -76,6 +76,18 @@ function photoBlock(user, onRemoved) {
   return block;
 }
 
+/**
+ * "Notifications: on (2 devices)" or "Notifications: off": whether the member gets
+ * reminders anywhere. Nothing at all while notifications are not set up for the site.
+ */
+function notificationsLine(user) {
+  if (!getOverview().push.configured) return null;
+  const on = user.push_devices > 0;
+  return h('p', { class: 'push-line', id: 'edit-push-line' },
+    icon(on ? 'bell' : 'bellOff'),
+    h('span', null, on ? `Notifications: on (${plural(user.push_devices, 'device')})` : 'Notifications: off'));
+}
+
 /** Edit a participant's name, email and goal. */
 export function openEditParticipant(userId) {
   const user = findUser(userId);
@@ -105,6 +117,7 @@ export function openEditParticipant(userId) {
         field({ label: 'Name', hint: 'Shown on the leaderboard.', control: inputs.name, key: 'name' }),
         field({ label: 'Email', hint: 'What they sign in with. Only you can see it.', control: inputs.email, key: 'email' }),
         field({ label: 'Goal', note: 'optional', control: inputs.goal, key: 'goal' })),
+      notificationsLine(user),
       error,
     ],
     footer: [

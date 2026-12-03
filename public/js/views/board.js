@@ -12,6 +12,7 @@ import {
 import { buildLockup, fitLockup } from '../lockup.js';
 import { logoBand, logoMarquee } from '../logo.js';
 import { prizesKey, prizesSection } from '../prizes.js';
+import { deviceNow, isStandalone } from '../reminders.js';
 import { now, store } from '../store.js';
 import { createTicker } from '../ticker.js';
 import { whySection } from '../why.js';
@@ -129,14 +130,24 @@ export function createBoardView({ openProfile }) {
     return { href: '#today', label: signedIn ? 'Check in' : 'Join / Check in' };
   }
 
+  /**
+   * Someone who has just added the site to their Home Screen opens it there signed out
+   * (on an iPhone the app keeps its own sign-in): one quiet line says what is left to do.
+   */
+  function remindersSetupLeft(state) {
+    return store.me === null && state.push?.enabled === true && isStandalone() && deviceNow() === 'ready';
+  }
+
   function renderCta(state) {
     const { href, label } = primaryAction(state);
+    const setupLeft = remindersSetupLeft(state);
     // Redrawn only when it changes, so a background refresh does not take focus from these buttons.
-    const key = `${href} ${label}`;
+    const key = `${href} ${label} ${setupLeft}`;
     if (key === ctaKey) return;
     ctaKey = key;
     fill(cta,
       el('a', { class: 'btn btn-primary', href }, el('span', {}, label), icon('arrow')),
+      setupLeft && el('p', { class: 'cta-note' }, icon('bell'), el('span', {}, el('a', { href: '#me' }, 'Sign in'), ' to finish setting up reminders.')),
       el('div', { class: 'cta-row' },
         el('button', { class: 'btn btn-ghost', type: 'button', onclick: showBoard }, 'Leaderboard'),
         el('a', { class: 'btn btn-ghost', href: '#rules' }, 'Rules')));

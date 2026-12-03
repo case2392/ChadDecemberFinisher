@@ -12,10 +12,12 @@ import {
 import {
   addDays, challengeDayLabel, dateOfInstant, formatNumber, listDates, monthName, openingParts, plural, shortDate, weekdayDate,
 } from '../format.js';
+import { onRemindersChange, refreshStatus } from '../reminders.js';
 import { buildStartLine, fitStartLine } from '../startline.js';
 import { statTiles } from '../stats.js';
 import { removePhoto, store, updateAccount } from '../store.js';
 import { toast } from '../toast.js';
+import { createRemindersRow } from './reminders-row.js';
 
 const GOAL_MAX_LENGTH = 140;
 
@@ -55,7 +57,7 @@ function statusLine(me, { phase }) {
   return line('nudge', `${plural(missed, 'missed day')} since you started`, ' — jump back in, every day you log counts.');
 }
 
-export function createMeView({ navigate, signOut, choosePhoto }) {
+export function createMeView({ navigate, signOut, choosePhoto, remindersSheet }) {
   const title = el('h1', { class: 'page-title' });
   const dayChip = el('span', { class: 'daychip' });
   // The identity bar is built once and kept, so a refresh never takes focus from its buttons.
@@ -83,6 +85,8 @@ export function createMeView({ navigate, signOut, choosePhoto }) {
   let identityKey = '';
   let ctaKey = '';
   const stopFitting = refitOnResize(root, () => fitStartLine(opensLine));
+  const stopFollowingReminders = onRemindersChange(() => account.reminders.render());
+  refreshStatus();
 
   // ---------------------------------------------------------------- identity and numbers
 
@@ -210,6 +214,7 @@ export function createMeView({ navigate, signOut, choosePhoto }) {
     const photoAlert = createFormAlert();
     const photoRow = el('div', { class: 'photo-row', role: 'group', 'aria-labelledby': 'account-photo-label' },
       photoLabel, el('div', { class: 'photo-row-actions' }, photoChange, photoRemove), photoAlert.root, photoHint);
+    const reminders = createRemindersRow({ sheet: remindersSheet });
 
     function renderPhoto(user) {
       const hasPhoto = user.avatar_url !== null;
@@ -267,7 +272,7 @@ export function createMeView({ navigate, signOut, choosePhoto }) {
       currentPin.root, el('div', { class: 'field-row' }, newPin.root, confirmPin.root), pinAlert.root, pinSave);
 
     const panel = el('div', { class: 'account', id: 'account-panel', hidden: true },
-      photoRow, profileForm, el('h2', { class: 'account-sub' }, 'Change PIN'), pinForm);
+      photoRow, reminders.root, profileForm, el('h2', { class: 'account-sub' }, 'Change PIN'), pinForm);
     const toggle = el('button', { class: 'disclose', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'account-panel' },
       el('span', {}, 'Account settings'), icon('chev'));
 
@@ -352,7 +357,7 @@ export function createMeView({ navigate, signOut, choosePhoto }) {
       });
     });
 
-    return { toggle, panel, renderPhoto };
+    return { toggle, panel, renderPhoto, reminders };
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -363,6 +368,7 @@ export function createMeView({ navigate, signOut, choosePhoto }) {
     renderHead(state);
     renderIdentity(me);
     account.renderPhoto(me.user);
+    account.reminders.render();
     renderStats(me, state);
     renderCalendar(me, state);
     renderDetail(me, state);
@@ -370,5 +376,10 @@ export function createMeView({ navigate, signOut, choosePhoto }) {
     renderCta(state);
   }
 
-  return { el: root, update, destroy: stopFitting };
+  function destroy() {
+    stopFitting();
+    stopFollowingReminders();
+  }
+
+  return { el: root, update, destroy };
 }

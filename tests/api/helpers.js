@@ -3,13 +3,14 @@
 //
 // The tests talk to a real `wrangler dev` (see scripts/run-api-tests.mjs), never to the
 // real date: every request carries X-Test-Now. All of them use the server at BASE_URL,
-// except legacy-database.test.js, seeded-earlier-database.test.js and
-// version-one-database.test.js, which each have another one to themselves.
+// except legacy-database.test.js, seeded-earlier-database.test.js,
+// version-one-database.test.js, version-two-database.test.js and push-off.test.js,
+// which each have another one to themselves.
 
 import assert from 'node:assert/strict';
 import { after, before } from 'node:test';
 
-import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from '../../src/defaults.js';
+import { DEFAULT_ACTIVITIES, DEFAULT_PUSH_SCHEDULE, DEFAULT_SETTINGS } from '../../src/defaults.js';
 
 export const BASE_URL = process.env.BASE_URL;
 export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -204,13 +205,17 @@ const isDefault = (activity) =>
   DEFAULT_ACTIVITIES.some((seeded) => seeded.tier === activity.tier && seeded.label === activity.label);
 
 /**
- * Puts the database back the way a fresh one starts: no participants or check-ins,
- * default settings, and exactly the default activities with their default points and
- * order. (The organizer password is the one thing it cannot restore.)
+ * Puts the database back the way a fresh one starts: no participants or check-ins (and
+ * so no devices with notifications on, nor one-time messages), default settings, exactly
+ * the default activities with their default points and order, and the one default
+ * automatic notification, not yet sent today. (The organizer password is the one thing
+ * it cannot restore.)
  */
 export async function restoreDefaults(admin) {
   const overview = expectOk(await admin.post('/api/admin/reset', { scope: 'participants', confirm: 'RESET' }));
   expectOk(await admin.put('/api/admin/settings', EDITABLE_DEFAULTS));
+  for (const schedule of overview.push.schedules) expectOk(await admin.delete(`/api/admin/push/schedules/${schedule.id}`));
+  expectOk(await admin.post('/api/admin/push/schedules', DEFAULT_PUSH_SCHEDULE));
 
   for (const activity of overview.activities) {
     if (!isDefault(activity)) {

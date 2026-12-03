@@ -1,11 +1,18 @@
 // The database creates and seeds itself the first time the Worker touches it.
 
-import { DEFAULT_ACTIVITIES, DEFAULT_SETTINGS } from './defaults.js';
+import { DEFAULT_ACTIVITIES, DEFAULT_PUSH_SCHEDULE, DEFAULT_SETTINGS } from './defaults.js';
 
 // Raised whenever a statement below is added, so that a database marked with an older
-// version runs the whole list again once and gets it. Version 2 added `avatars`.
-export const SCHEMA_VERSION = 2;
+// version runs the whole list again once and gets it. Version 2 added `avatars`,
+// version 3 the four push notification tables.
+export const SCHEMA_VERSION = 3;
 export const VERSION_KEY = 'schema_version';
+/**
+ * Marks that the default automatic notification has been created. It is a marker of its
+ * own because the push tables arrive on databases that are already seeded: on those the
+ * version marker is there, and the default still has to be added, once.
+ */
+export const PUSH_SEED_KEY = 'push_schedules_seeded';
 
 /**
  * Every table and index, each safe to run again on a database that already has it.
@@ -92,6 +99,65 @@ export const SCHEMA_STATEMENTS = [
      data TEXT NOT NULL,
      updated_at TEXT NOT NULL
    )`,
+  // Push notifications (version 3). One row per device that has them on: `endpoint` is
+  // the push service address the browser handed out, `p256dh` and `auth` its keys
+  // (base64url). None of the three ever leaves the server. `message_id` is the newest
+  // one-time message this device has been sent (or skipped), `failures` how many sends
+  // in a row have failed (five remove the device), `last_success_at` the last accepted one.
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     user_id INTEGER NOT NULL,
+     endpoint TEXT NOT NULL UNIQUE,
+     p256dh TEXT NOT NULL,
+     auth TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     message_id INTEGER NOT NULL DEFAULT 0,
+     failures INTEGER NOT NULL DEFAULT 0,
+     last_success_at TEXT
+   )`,
+  'CREATE INDEX IF NOT EXISTS push_subscriptions_user_id ON push_subscriptions (user_id)',
+  // The organizer's automatic notifications: `time` is HH:MM in the challenge timezone.
+  // `done_on` is the last date on which every device it was due for has had it, so that
+  // the cron stops looking for more; an edit of the time, audience or switch clears it.
+  `CREATE TABLE IF NOT EXISTS push_schedules (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     time TEXT NOT NULL,
+     message TEXT NOT NULL,
+     audience TEXT NOT NULL CHECK (audience IN ('not_checked_in', 'everyone')),
+     enabled INTEGER NOT NULL DEFAULT 1,
+     done_on TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   )`,
+  // One row per automatic notification, device and day: inserted (claimed) before the
+  // push is sent, so that each reaches each device at most once a day however many
+  // cron runs overlap. `claim` names the run that claimed it, `result` is what the push
+  // service answered ('sent', 'failed' or 'gone'). Rows older than yesterday are removed.
+  `CREATE TABLE IF NOT EXISTS push_schedule_sends (
+     date TEXT NOT NULL,
+     schedule_id INTEGER NOT NULL,
+     subscription_id INTEGER NOT NULL,
+     claim TEXT NOT NULL,
+     result TEXT,
+     PRIMARY KEY (date, schedule_id, subscription_id)
+   )`,
+  // One-time messages from the organizer. It goes to the devices whose id is at most
+  // `last_subscription_id`, the newest one when it was written, so never to a device
+  // that turned notifications on afterwards. `finished_at` is set once no device is
+  // left to send it to.
+  `CREATE TABLE IF NOT EXISTS push_messages (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     body TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     last_subscription_id INTEGER NOT NULL,
+     total INTEGER NOT NULL,
+     sent INTEGER NOT NULL DEFAULT 0,
+     failed INTEGER NOT NULL DEFAULT 0,
+     finished_at TEXT
+   )`,
+  // The cron asks every minute for the oldest message still being sent: with this, that
+  // reads one row however many messages there have been.
+  'CREATE INDEX IF NOT EXISTS push_messages_unfinished ON push_messages (id) WHERE finished_at IS NULL',
 ];
 
 // Set once this isolate has seen an up-to-date database. A plain flag rather than a
@@ -119,6 +185,11 @@ async function isCurrent(db) {
  * the default it already read as. A setting that has a row keeps its value, an empty
  * one included (INSERT OR IGNORE), and the activities are left alone, because the
  * marker is there. A second run, or one racing it, finds nothing left to add.
+ *
+ * The default automatic notification has a marker of its own (PUSH_SEED_KEY), written
+ * in the same batch: it is created the first time any version of this batch that knows
+ * it runs, on a new database and on an older one alike, and never again, so one the
+ * organizer deleted does not come back.
  */
 async function createAndSeed(db, nowIso) {
   const settingRows = Object.entries(DEFAULT_SETTINGS).map(([key, value]) => [key, JSON.stringify(value)]);
@@ -136,6 +207,11 @@ async function createAndSeed(db, nowIso) {
        WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = ?3)
        ORDER BY key`,
     ).bind(JSON.stringify(DEFAULT_ACTIVITIES), nowIso, VERSION_KEY),
+    db.prepare(
+      `INSERT INTO push_schedules (time, message, audience, enabled, created_at, updated_at)
+       SELECT ?1, ?2, ?3, 1, ?4, ?4 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = ?5)`,
+    ).bind(DEFAULT_PUSH_SCHEDULE.time, DEFAULT_PUSH_SCHEDULE.message, DEFAULT_PUSH_SCHEDULE.audience, nowIso, PUSH_SEED_KEY),
+    db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').bind(PUSH_SEED_KEY, JSON.stringify(true)),
     db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(VERSION_KEY, JSON.stringify(SCHEMA_VERSION)),
   ]);
 }

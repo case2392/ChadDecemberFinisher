@@ -90,10 +90,20 @@ async function runSql(stateDirectory, sql) {
  * `databaseSql`, when given, is run against the database before the server starts, so
  * the Worker's first request meets a database it did not create itself.
  *
+ * `vars` are more variables for the Worker, such as the test VAPID keys
+ * (scripts/lib/test-vapid.mjs) that switch push notifications on. Without them the VAPID
+ * variables are passed empty, because wrangler dev also reads a developer's .dev.vars,
+ * which may hold keys (.dev.vars.example does): a server meant to have push off keeps
+ * it off, as the empty organizer password keeps sign-in unconfigured. `testScheduled`
+ * makes the server run the Worker's cron handler on GET /__scheduled, as the cron
+ * trigger does in production (wrangler dev never runs it on its own).
+ *
  * `track` is handed that same object the moment the process exists, before it is ready,
  * so that whoever tears things down can stop a server that is still starting.
  */
-export async function startDevServer({ adminPassword, databaseSql = null, track = () => {} }) {
+const NO_PUSH_VARS = { VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', VAPID_SUBJECT: '' };
+
+export async function startDevServer({ adminPassword, databaseSql = null, vars = {}, testScheduled = false, track = () => {} }) {
   const stateDirectory = await mkdtemp(path.join(os.tmpdir(), 'december-finisher-tests-'));
   if (databaseSql !== null) {
     await runSql(stateDirectory, databaseSql).catch(async (error) => {
@@ -113,6 +123,8 @@ export async function startDevServer({ adminPassword, databaseSql = null, track 
       '--persist-to', stateDirectory,
       '--var', 'TEST_MODE:1',
       '--var', `ADMIN_PASSWORD:${adminPassword}`,
+      ...Object.entries({ ...NO_PUSH_VARS, ...vars }).flatMap(([name, value]) => ['--var', `${name}:${value}`]),
+      ...(testScheduled ? ['--test-scheduled'] : []),
     ],
     {
       cwd: ROOT,

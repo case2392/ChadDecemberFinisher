@@ -4,9 +4,11 @@ import {
   adminLogin, adminLogout, createActivity, deleteActivity, deleteUser, deleteUserAvatar, getOverview, getUserCheckins,
   patchActivity, patchUser, putActivityOrder, putPassword, putSettings, putUserCheckin, recompute, reset,
 } from './routes/admin.js';
+import { createMessage, createSchedule, deleteSchedule, patchSchedule } from './routes/admin-push.js';
 import { exportCsv } from './routes/export.js';
 import { deleteAvatar, getMe, join, login, logout, patchMe, putAvatar, putCheckin } from './routes/participant.js';
 import { getAvatar, getProfile, getState } from './routes/public.js';
+import { deletePush, putPush, testPush, testTick } from './routes/push.js';
 
 // ':id' matches a positive whole number and reaches the handler as a number;
 // ':date' is passed through as text for the handler to validate. A photo is the one
@@ -24,6 +26,9 @@ const ROUTES = [
   ['PUT', '/api/me/avatar', putAvatar],
   ['DELETE', '/api/me/avatar', deleteAvatar],
   ['PUT', '/api/checkins/:date', putCheckin],
+  ['PUT', '/api/me/push', putPush],
+  ['DELETE', '/api/me/push', deletePush],
+  ['POST', '/api/me/push/test', testPush],
 
   ['POST', '/api/admin/login', adminLogin],
   ['POST', '/api/admin/logout', adminLogout],
@@ -42,6 +47,16 @@ const ROUTES = [
   ['POST', '/api/admin/recompute', recompute],
   ['POST', '/api/admin/reset', reset],
   ['PUT', '/api/admin/password', putPassword],
+  ['POST', '/api/admin/push/schedules', createSchedule],
+  ['PATCH', '/api/admin/push/schedules/:id', patchSchedule],
+  ['DELETE', '/api/admin/push/schedules/:id', deleteSchedule],
+  ['POST', '/api/admin/push/messages', createMessage],
+].map(([method, path, handler]) => ({ method, segments: path.split('/'), handler }));
+
+// Routes that exist only in test mode (TEST_MODE=1: local development and the tests).
+// Anywhere else they are unknown addresses, like any other.
+const TEST_ROUTES = [
+  ['POST', '/api/test/tick', testTick],
 ].map(([method, path, handler]) => ({ method, segments: path.split('/'), handler }));
 
 function matchSegments(pattern, actual) {
@@ -65,12 +80,12 @@ function matchSegments(pattern, actual) {
 /**
  * Finds the route for a request. Returns `{ handler, params }`, or `{ allowed }`
  * listing the methods the path does accept when only the method is wrong (empty when
- * the path is unknown altogether).
+ * the path is unknown altogether). `testMode` adds the test-only routes.
  */
-export function findRoute(method, pathname) {
+export function findRoute(method, pathname, { testMode = false } = {}) {
   const actual = pathname.split('/');
   const allowed = [];
-  for (const route of ROUTES) {
+  for (const route of testMode ? [...ROUTES, ...TEST_ROUTES] : ROUTES) {
     const params = matchSegments(route.segments, actual);
     if (!params) continue;
     if (route.method === method) return { handler: route.handler, params };

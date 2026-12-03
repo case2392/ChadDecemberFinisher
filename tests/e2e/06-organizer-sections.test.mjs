@@ -1,5 +1,6 @@
 // The organizer panel's sections and what they say. People take part on the website
-// and nowhere else, so the panel has five sections and none for files sent in, no way to
+// and nowhere else, so the panel has six sections (Notifications, the last before the
+// Danger zone, is about what reaches their phones) and none for files sent in, no way to
 // credit points by hand and no download except the three exports. Every section, dialog
 // and confirmation is read here for words about any other way to take part. Also where
 // the address of a section that no longer exists leads.
@@ -19,6 +20,7 @@ const SECTIONS = [
   { key: 'participants', name: 'Participants' },
   { key: 'activities', name: 'Activities' },
   { key: 'settings', name: 'Settings' },
+  { key: 'notifications', name: 'Notifications' },
   { key: 'danger', name: 'Danger zone' },
 ];
 const EXPORT_LINKS = ['checkins', 'daily', 'leaderboard'].map((type) => `/api/admin/export?type=${type}`);
@@ -69,7 +71,7 @@ after(() => browser?.close());
 
 describe('the sections', () => {
   for (const [device, viewport] of [['a desktop screen', DESKTOP], ['a phone', PHONE]]) {
-    test(`there are five, in the same order, on ${device}`, async () => {
+    test(`there are six, in the same order, on ${device}`, async () => {
       const panel = await openSite(browser, { now: NOW, viewport });
       await signInAsOrganizer(panel);
       const { page } = panel;

@@ -8,14 +8,16 @@
 // It must never get in the way of a check-in. It waits until the first render has
 // settled, and it does not show at all in this page load once the person has touched or
 // typed anything meanwhile (they came to do something; the next visit will do), while a
-// check-in is being saved, or while another sheet is open.
+// check-in is being saved, or while another sheet is open (public/js/prompt-timing.js).
+// The question about reminders comes first: in a page load in which that one opened,
+// this one waits for a later visit.
 
 import { avatar, cameraBadge } from '../avatar.js';
 import { el, fill, icon } from '../dom.js';
+import { createPromptTiming } from '../prompt-timing.js';
 import { isAnySheetOpen, sheetBehaviour } from '../sheet.js';
 import { joinedInThisVisit, store } from '../store.js';
 
-const SETTLE_MS = 900;
 const askedKey = (memberId) => `df:photo-prompt:${memberId}`;
 /** Members asked in this page load, for when the device will not store it. */
 const askedNow = new Set();
@@ -51,8 +53,7 @@ export function createPhotoPrompt({ choosePhoto, isSaving }) {
     class: 'sheet prompt-sheet', tabindex: '-1', 'aria-labelledby': 'prompt-title', 'aria-describedby': 'prompt-text',
   }, body);
   const show = sheetBehaviour(dialog);
-  /** The member a prompt is waiting to be shown to, with what stops the wait. */
-  let waiting = null;
+  const timing = createPromptTiming();
 
   function draw(member) {
     fill(body,
@@ -73,52 +74,29 @@ export function createPhotoPrompt({ choosePhoto, isSaving }) {
         el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dialog.close() }, 'Not now')));
   }
 
-  function stopWaiting() {
-    if (!waiting) return;
-    clearTimeout(waiting.timer);
-    window.removeEventListener('pointerdown', stopWaiting, true);
-    window.removeEventListener('keydown', stopWaiting, true);
-    document.removeEventListener('visibilitychange', waiting.onVisible);
-    waiting = null;
-  }
-
-  function showNow() {
-    const memberId = waiting.memberId;
-    stopWaiting();
+  /** Shows the question to `memberId` if that is still right. Returns whether it did. */
+  function showNow(memberId) {
     const member = store.me?.user;
-    if (!member || member.id !== memberId || member.avatar_url || joinedInThisVisit(memberId) || wasAsked(memberId)) return;
-    if (isAnySheetOpen() || isSaving()) return;
+    if (!member || member.id !== memberId || member.avatar_url || joinedInThisVisit(memberId) || wasAsked(memberId)) return false;
+    if (isAnySheetOpen() || isSaving()) return false;
     rememberAsked(memberId);
     draw(member);
     show();
     dialog.focus();
-  }
-
-  /** Waits for the page to settle, and for it to be in view, before asking. */
-  function settle() {
-    clearTimeout(waiting.timer);
-    if (document.hidden) return;
-    waiting.timer = setTimeout(showNow, SETTLE_MS);
+    return true;
   }
 
   return {
     /** Asks the signed-in member, once things have settled, if they should be asked. */
     offer() {
-      stopWaiting();
+      timing.stop();
       const member = store.me?.user;
       if (!member || member.avatar_url || joinedInThisVisit(member.id) || wasAsked(member.id)) return;
-      waiting = { memberId: member.id, timer: 0, onVisible: () => settle() };
-      window.addEventListener('pointerdown', stopWaiting, true);
-      window.addEventListener('keydown', stopWaiting, true);
-      document.addEventListener('visibilitychange', waiting.onVisible);
-      const offered = waiting;
-      document.fonts.ready.then(() => {
-        if (waiting === offered) settle();
-      });
+      timing.start(() => showNow(member.id));
     },
     /** Signed out, or gone elsewhere: the question is not asked, and an open one goes away. */
     withdraw() {
-      stopWaiting();
+      timing.stop();
       dialog.close();
     },
   };

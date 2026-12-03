@@ -47,18 +47,24 @@ fill in or send in, and no points entered by hand).
   in the pack script are packed; `/dir` redirects to `/dir/`; unknown paths get
   `public/404.html` with status 404; keep `public/` small (2 MB cap).
 - `wrangler.jsonc` already exists: the pack step, D1 binding `DB`, production database
-  id. Node 22, wrangler 4 are installed (`npx wrangler`).
+  id, and the cron trigger. Node 22, wrangler 4 are installed (`npx wrangler`).
 - No runtime npm dependencies. Dev dependency: wrangler only.
 - **It runs on the Workers Free plan: about 10 ms of CPU per request and at most 50 D1
   calls per request.** Waiting on D1 is not CPU, but hashing, big loops and large
   conversions are. Keep every request cheap.
+- **A cron trigger runs the Worker every minute** (`"triggers": { "crons": ["* * * * *"] }`
+  in `wrangler.jsonc`, the `scheduled` handler in `src/index.js`) to send push
+  notifications (section 4, "Push notifications"). The same limits apply to each run, and
+  at most 50 fetches: a run sends at most 25 pushes, an idle minute costs one D1
+  statement, and without the VAPID secrets a run returns before it reads anything.
 - Always run wrangler with `WRANGLER_SEND_METRICS=false`. For curl against the local dev
   server use `--noproxy '*'` (the sandbox has an HTTPS proxy configured).
 
 ```
 src/                 Worker (backend owns)
   index.js           fetch entry + router
-  ...                focused modules (schema, auth, dates, scoring, admin, csv)
+  ...                focused modules (schema, auth, dates, scoring, admin, csv, push)
+  push.js            sending a push, and the cron run that sends what is due
 public/
   tokens.css         shared design tokens + @font-face (READ-ONLY, already written)
   fonts/             Barlow Condensed woff2 (already there)
@@ -67,19 +73,24 @@ public/
   styles.css
   manifest.webmanifest, favicon.svg, icons/*
   _headers           security headers for static files (participant UI owns; applied by src/static.js)
+  sw.js              the service worker that shows push notifications (participant UI owns)
   admin/index.html   admin panel                (admin UI owns)
   admin/admin.js, admin/admin.css
 tests/unit/*.test.js node:test, pure logic and checks on the site's own files
 tests/api/*.test.js  node:test against a running `wrangler dev`
 tests/e2e/*.test.mjs node:test driving Chromium through the Playwright library
 tests/fixtures/avatars/     small JPEGs for the profile-photo tests (README there says how they were made)
+tests/support/push-service.mjs  a stand-in push service on 127.0.0.1 for the API and browser
+                            tests: checks the VAPID token and decrypts every push
 scripts/run-api-tests.mjs   starts wrangler dev on a free port with a fresh
                             --persist-to temp dir, and more on databases shaped like
                             the live one (section 3, section 7); runs tests/api, tears down
-scripts/run-e2e.mjs         starts wrangler dev the same way for tests/e2e, and a second
-                            one without an organizer password; expects a globally
-                            installed Playwright
+scripts/run-e2e.mjs         starts wrangler dev the same way for tests/e2e (with the test
+                            VAPID keys), and a second one without an organizer password
+                            or VAPID keys; expects a globally installed Playwright
 scripts/lib/dev-server.mjs  what the two runners share
+scripts/lib/test-vapid.mjs  the throw-away VAPID key pair of the tests and local
+                            development (test-only; never the production keys)
 scripts/seed-dev.mjs        fills a local dev database with demo participants
 scripts/build-static.mjs    packs public/ into the Worker bundle (run by wrangler)
 ```
@@ -149,16 +160,24 @@ seed it exactly once and activities the organizer deleted never come back. A lat
 change to `src/defaults.js` therefore does not reach a database that has already been
 touched: change it in the admin panel instead. No manual migration step.
 
-The version is `SCHEMA_VERSION` in `src/schema.js`, now **2** (version 2 added
-`avatars`). On a database marked with an older version the same batch runs once more,
+The version is `SCHEMA_VERSION` in `src/schema.js`, now **3** (version 2 added
+`avatars`, version 3 the four push tables). On a database marked with an older version the same batch runs once more,
 and there it only adds: the tables that version lacked, and a row for each setting
 that has none yet, holding the default it already read as (`INSERT OR IGNORE`: a
 setting that has a row keeps its value, an empty one included). The activities are
 not seeded again, because the marker is there. Two requests racing on a cold start
 both run it harmlessly; afterwards each new isolate asks for the marker once, as
 before. (An isolate still running the previous version during a deploy would set the
-marker back to 1; the next new isolate then runs the batch again, which finds nothing
-to add.)
+marker back to its own version; the next new isolate then runs the batch again, which
+finds nothing to add.)
+
+The default automatic notification (section 4, "Push notifications": 19:00, for members
+who have not checked in, "{first_name}, you haven't checked in today. Tap to log your
+activities.") is seeded by the same batch under a marker of its own, the setting row
+`push_schedules_seeded`, written in the same transaction: it is created the first time
+a version-3 batch runs, on a new database and on the live one alike, and never again,
+so one the organizer deleted does not come back on a later cold start or upgrade.
+`parseSettings` ignores the row, as it does `schema_version`.
 
 ```
 settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)            -- JSON-encoded values
@@ -181,7 +200,45 @@ sessions(token_hash TEXT PRIMARY KEY, kind TEXT CHECK(kind IN('user','admin')),
 rate_limits(bucket TEXT, key TEXT, window_start INTEGER, count INTEGER, PRIMARY KEY(bucket,key))
 avatars(user_id INTEGER PRIMARY KEY, version INTEGER NOT NULL, bytes INTEGER NOT NULL,
         data TEXT NOT NULL /* base64 of the JPEG */, updated_at TEXT NOT NULL)   -- since version 2
+-- since version 3: push notifications
+push_subscriptions(id INTEGER PK AUTOINCREMENT, user_id INTEGER NOT NULL,
+        endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL /* base64url */,
+        created_at TEXT NOT NULL, message_id INTEGER NOT NULL DEFAULT 0,
+        failures INTEGER NOT NULL DEFAULT 0, last_success_at TEXT)   + index on user_id
+push_schedules(id INTEGER PK AUTOINCREMENT, time TEXT NOT NULL /* "HH:MM", challenge tz */,
+        message TEXT NOT NULL, audience TEXT NOT NULL CHECK(audience IN('not_checked_in','everyone')),
+        enabled INTEGER NOT NULL DEFAULT 1, done_on TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)
+push_schedule_sends(date TEXT NOT NULL, schedule_id INTEGER NOT NULL, subscription_id INTEGER NOT NULL,
+        claim TEXT NOT NULL, result TEXT /* 'sent' | 'failed' | 'gone' */,
+        PRIMARY KEY(date, schedule_id, subscription_id))
+push_messages(id INTEGER PK AUTOINCREMENT, body TEXT NOT NULL, created_at TEXT NOT NULL,
+        last_subscription_id INTEGER NOT NULL, total INTEGER NOT NULL,
+        sent INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, finished_at TEXT)
+        + partial index on id WHERE finished_at IS NULL (the cron's one look a minute reads one row)
 ```
+
+- `push_subscriptions` is one row per device with notifications on: the address its
+  browser's push service handed out (`endpoint`) and the device's keys. **None of the
+  three ever leaves the server**: no payload, export or log line carries them (only
+  counts do), and only the routes and the cron run that send a push read them.
+  `message_id` is the newest one-time message the device has been sent (or skipped,
+  because it came later), `failures` the sends in a row its push service did not
+  accept, `last_success_at` the last one it did. A member keeps at most 10 devices.
+- `push_schedules` are the organizer's automatic notifications, at most 10. `done_on`
+  is the last date on which every device a notification was due for has had it, so
+  the cron stops looking; changing its time, audience or switch clears it.
+- `push_schedule_sends` records, before a push is sent, that a device is getting an
+  automatic notification on a date (`claim` names the run). The primary key is what
+  makes each reach each device at most once a day, whatever runs overlap. Rows older
+  than yesterday are removed by the cron run; the overview counts today's.
+- `push_messages` are the organizer's one-time messages. A message goes to the devices
+  whose id is at most `last_subscription_id` (the newest when it was written), so never
+  to one that turned notifications on afterwards; `total` is how many there were then;
+  `finished_at` is set once none is left to send it to.
+- Removing a member deletes their devices and their rows in `push_schedule_sends`.
+  "Reset participants" deletes every device, every send record and every one-time
+  message, and keeps the automatic notifications (they are the organizer's
+  configuration, like the activities). "Reset check-ins" leaves all of it.
 
 - `avatars` holds one profile photo per participant. The JPEG is stored as base64
   text because binding a BLOB to D1 costs CPU in proportion to its size. `version`
@@ -227,9 +284,10 @@ avatars(user_id INTEGER PRIMARY KEY, version INTEGER NOT NULL, bytes INTEGER NOT
     database lacks (`CREATE TABLE IF NOT EXISTS` would not add it there). Something new
     can only be a table of its own, added to `SCHEMA_STATEMENTS` together with raising
     `SCHEMA_VERSION`, which makes the batch run once more on the live database (see
-    above); `avatars` was added that way. The unit tests run that upgrade on a copy of
-    the live database's shape and contents and check that it adds and changes nothing
-    else.
+    above); `avatars` was added that way, and the four push tables (with two indexes of
+    their own, on the new tables only). The unit tests run those upgrades on copies of the
+    live database's shape and contents, at version 1 and at version 2, and check that
+    they add and change nothing else.
 
 ### Settings keys and defaults
 
@@ -317,7 +375,8 @@ one exception is the profile photo itself (`GET /api/avatars/:id`, below), a JPE
   `conflict` 409, `rate_limited` 429, `not_started` 403, `closed` 403 (date outside the
   editable window), `registration_closed` 403, `bad_join_code` 403, `name_taken` 409,
   `email_taken` 409, `invalid_credentials` 401, `locked` 429, `too_large` 413,
-  `admin_not_configured` 503, `server_error` 500.
+  `admin_not_configured` 503, `push_not_configured` 503 (the VAPID secrets are not set),
+  `push_gone` 410 and `push_failed` 502 (the test notification, below), `server_error` 500.
 - Mutating requests (POST/PUT/PATCH/DELETE) must have `Content-Type: application/json`
   (else 415 `bad_request`) and, when an `Origin` header is present, its host must equal
   the request host (else 403 `forbidden`). There is no exception: a request with any
@@ -358,7 +417,10 @@ one exception is the profile photo itself (`GET /api/avatars/:id`, below), a JPE
 - IP rate limits (fixed window, `CF-Connecting-IP`, fall back to `"local"`): join 200/hour,
   login 300/15 min, admin login 10/15 min, photo uploads 100/hour (bucket `avatar`;
   counted once a photo has been accepted, so a refused one costs nothing; removing a
-  photo is not limited) (`src/lib/limits.js`). → 429
+  photo is not limited), turning notifications on 60/hour (bucket `push`), test
+  notifications 10/hour (`push_test`), the organizer's one-time messages 20/day
+  (`admin_push`); each of the last three counted only once the request has passed its
+  checks (`src/lib/limits.js`). → 429
   `rate_limited`. The join and sign-in limits are deliberately far above what a team
   needs: everyone may share one address (event Wi-Fi, or a mobile carrier's shared
   addresses) and will join within the same hour of the link going out. They stop a
@@ -375,6 +437,17 @@ When env `TEST_MODE` is `"1"` (local dev / tests only; never set in production),
 header `X-Test-Now: <ISO 8601 instant>` overrides "now" for that request. Everything
 time-dependent must read the clock through one helper so this works everywhere.
 When `TEST_MODE` is not `"1"` the header is ignored.
+
+Also only in test mode, `POST /api/test/tick` `{ limit? }` does what the cron trigger does
+(section 4, "Push notifications") at the test clock's time and answers with what it
+sent: `{ ok, configured: true, attempted, sent, failed, removed, automatic, messages }`
+(pushes tried, accepted, not accepted, devices removed, and how many of them were
+automatic notifications and one-time messages). `limit`, a whole number from 1 to 25,
+lowers the most pushes the run may send, so a test can cross the limit with a few
+devices. Without the VAPID secrets: `{ ok, configured: false }` and zeros. It needs no
+session; outside test mode it is an unknown route (404). The real `scheduled()` entry
+is reached through wrangler's `--test-scheduled` route, `GET /__scheduled?cron=*+*+*+*+*`,
+which runs at the real time, not the test clock's.
 
 ### Public
 
@@ -432,7 +505,13 @@ When `TEST_MODE` is not `"1"` the header is ignored.
   // Whether each session cookie came with this request. It says nothing about whether
   // the session is still valid; it lets a page skip asking "who am I?" (GET /api/me,
   // GET /api/admin/overview) when the answer could only be a 401.
-  "session_hint": { "participant": false, "organizer": false }
+  "session_hint": { "participant": false, "organizer": false },
+  // Whether this site sends push notifications (both VAPID secrets set and a valid
+  // pair), the key a browser subscribes with (base64url, 65 bytes), and the times of the
+  // enabled automatic notifications for members who have not checked in, "HH:MM" in the
+  // challenge timezone, earliest first, without repeats. Off: false, null, [].
+  // The organizer's texts are not here.
+  "push": { "enabled": true, "public_key": "BGjE…", "reminder_times": ["19:00"] }
 }
 ```
 
@@ -532,6 +611,41 @@ without a photo, is fine) and returns the `GET /api/me` body.
 There is no route that names another participant's photo for writing: both act on the
 participant behind the session.
 
+`PUT /api/me/push` `{ endpoint, keys: { p256dh, auth }, expirationTime? }` (what the
+browser's `PushSubscription.toJSON()` gives; `expirationTime` is accepted and ignored) →
+`{ ok: true }`. Turns notifications on for this device of the signed-in participant.
+The server checks, whatever the app sent: `endpoint` passes the allowlist ("Push
+notifications", below; else 400 `field: "endpoint"`, "This browser's notification
+service isn't supported here. Try Safari, Chrome, Edge or Firefox."); `keys.p256dh` is
+base64url of 65 bytes starting `0x04` and a point on P-256, `keys.auth` base64url of 16
+bytes (else 400 with `field` `keys`, `keys.p256dh` or `keys.auth`, "Your browser's
+notification details didn't come through properly. Please try turning reminders on
+again."). Stored once per endpoint: sent again (also with new keys) it updates the same
+device, and an endpoint stored for another participant moves to this one (whoever
+signs in on a phone gets its notifications). A participant has at most 10 devices; an
+eleventh replaces the one that has had notifications on longest. Counted against the
+`push` rate limit once it is acceptable. Errors: `unauthenticated`,
+`push_not_configured`, `bad_request`, `rate_limited`.
+
+`DELETE /api/me/push` `{ endpoint }` → `{ ok: true }`. Turns notifications off for that
+device if it is this participant's; otherwise (not there, or someone else's) it
+changes nothing and answers the same. Works when push is not configured, so a device
+can always be switched off. Errors: `unauthenticated`, `bad_request` (no endpoint).
+
+`POST /api/me/push/test` `{ endpoint }` → `{ ok: true, sent: true }` once the device's
+push service has accepted the test notification (it says notifications are on and, when
+there is a reminder, when it comes: "Notifications are on. You'll get a reminder at
+7:00 PM on days you haven't checked in."). Errors: `unauthenticated`,
+`push_not_configured`; 404 `not_found` when this participant has no such device ("This
+device doesn't have notifications on. Turn them on again."; not counted); then counted
+against `push_test`; 410 `push_gone` when the push service says the device no longer
+exists, which also forgets it ("This device stopped accepting notifications. Turn
+reminders off and on again."); 502 `push_failed` for any other answer or none ("The
+notification service didn't take the test notification. Please try again in a moment.").
+
+The endpoint and the keys never appear in any answer, export or log line, also not to
+the organizer: only counts do.
+
 ### Admin
 
 Admin auth is separate from participant accounts.
@@ -549,7 +663,22 @@ rate-limit counters older than a day.
    phase, scoring, stats,
    activities: [ { id, tier, label, points, sort, archived, times_logged } ],  // includes archived
    users: [ { id, name, avatar_url, email, goal, points, days, streak, best_streak, rank, last_date,
-              joined_at, last_active_at, locked: bool } ] }`  // leaderboard order
+              joined_at, last_active_at, locked: bool,
+              push_devices } ],  // leaderboard order; devices with notifications on, 0 for none
+   push: {
+     configured: bool,          // both VAPID secrets set; false → the panel says push is off
+     members, devices,          // participants with notifications on somewhere, and their devices
+     schedules: [ { id, time: "HH:MM", message, audience: "not_checked_in" | "everyone",
+                    enabled: bool, sent_today } ],   // by time, then id; sent_today = devices
+                                                     // that accepted it today (challenge tz)
+     messages: [ { id, body, created_at, total, sent, failed, pending } ]  // the 5 newest, newest first
+   } }`
+
+In `messages[]`, `total` is the devices that had notifications on when it was written,
+`sent` those whose push service accepted it, `failed` those that did not (or no longer
+existed), and `pending` those still waiting for it: 0 once it is finished. A device
+removed in the meantime makes `sent + failed + pending` less than `total`; "still
+sending" is `pending > 0`.
 
 `PUT /api/admin/settings` `{ any subset of the editable keys }` → validates and saves;
 returns the overview body. The overview's `settings` object can be sent back as it is
@@ -567,11 +696,12 @@ activities per tier.
 `PATCH /api/admin/users/:id` `{ name?, email?, goal?, new_pin?, unlock?: true }` →
 overview. Any other field is refused (400 naming it), like everywhere else. A new PIN
 also unlocks the account and signs the participant out everywhere.
-`DELETE /api/admin/users/:id` → removes the user, their sessions, check-ins and profile photo → overview.
+`DELETE /api/admin/users/:id` → removes the user, their sessions, check-ins, profile photo
+and devices with notifications on (with their delivery records) → overview.
 `DELETE /api/admin/users/:id/avatar` → takes the participant's profile photo down
 (moderation; they can add another, which gets the next version) → overview. Without a
 photo it changes nothing; an unknown participant → 404.
-`GET /api/admin/users/:id/checkins` → `{ ok, user: {…admin fields, avatar_url included}, checkins: {same shape as /api/me} }`.
+`GET /api/admin/users/:id/checkins` → `{ ok, user: {…admin fields, avatar_url and push_devices included}, checkins: {same shape as /api/me} }`.
 `PUT /api/admin/users/:id/checkins/:date` `{ activities }` → same semantics as the
 participant route (archived activities already on the day stay, and the organizer can
 take one off), but any challenge day ≤ today is allowed. Returns
@@ -586,11 +716,116 @@ Proper CSV quoting; cells beginning with `=`, `+`, `-`, `@` are prefixed with `'
 
 `POST /api/admin/recompute` → overview.
 `POST /api/admin/reset` `{ scope: "checkins" | "participants", confirm: "RESET" }` →
-"checkins" deletes all check-ins and zeroes the aggregates (profile photos stay);
-"participants" also deletes all users, participant sessions and profile photos. Returns the overview body.
+"checkins" deletes all check-ins and zeroes the aggregates (profile photos and
+notifications stay); "participants" also deletes all users, participant sessions,
+profile photos, devices, delivery records and one-time messages, and keeps the
+automatic notifications. Returns the overview body.
 `PUT /api/admin/password` `{ new_password }` (≥ 10 chars) → stores a hash in
 `settings.admin_password_hash` and invalidates other admin sessions (the one that made
 the change stays signed in).
+
+The organizer's notifications (each returns the overview body; errors name the field):
+- `POST /api/admin/push/schedules` `{ time, message, audience, enabled? }` → a new
+  automatic notification (`enabled` defaults to true). `time` "HH:MM" from 05:00 to
+  23:00 in steps of 15 minutes, in the challenge timezone ("Choose a time from 05:00
+  to 23:00 in steps of 15 minutes, written as HH:MM, for example 19:00."); `message`
+  trimmed, inner whitespace (newlines included) collapsed to single spaces, 1–160
+  characters, no control characters; `audience` `"not_checked_in"` or `"everyone"`;
+  `enabled` a boolean. At most 10: the eleventh → 409 `conflict` ("You can have at most
+  10 automatic notifications. Delete one you no longer need first."). Works whether or
+  not push is configured.
+- `PATCH /api/admin/push/schedules/:id` `{ time?, message?, audience?, enabled? }` →
+  changes it; an empty body → 400 ("Nothing to change. …"); unknown id → 404 ("We
+  couldn't find that notification."). A device that has had it today does not get it
+  again, whatever changes; with a new time, audience or switched back on, it is due
+  again today for the devices that have not.
+- `DELETE /api/admin/push/schedules/:id` → it is not sent again; 404 when unknown.
+- `POST /api/admin/push/messages` `{ message }` (cleaned like a schedule's message) →
+  a one-time notification to every device that has notifications on now. 503
+  `push_not_configured` without the secrets; 409 `conflict` when nobody has
+  notifications on ("Nobody has notifications on yet, so there is no one to send this
+  to.", not counted); then counted against `admin_push`. The answer comes at once; the
+  first 25 pushes go out straight after it (`ctx.waitUntil`), the cron sends the rest
+  a run at a time.
+
+### Push notifications
+
+Members can turn notifications on (section 5); the organizer manages what is sent
+(section 6). Two kinds go out: **automatic notifications**, each sent every check-in day
+at its own time with its own text, to everyone with notifications on or only to members
+who have not checked in yet that day (it starts with one, the evening reminder), and
+**one-time messages** the organizer types and sends right away. On iPhone and iPad, Web
+Push works only for a site added to the Home Screen and opened from there (iOS/iPadOS
+16.4 and later), never in a Safari tab.
+
+- **Keys.** Worker secrets `VAPID_PUBLIC_KEY` (base64url, the 65-byte uncompressed P-256
+  point) and `VAPID_PRIVATE_KEY` (base64url, the 32-byte private scalar), and the
+  optional `VAPID_SUBJECT` (default `https://decemberfinisher.com`; a `mailto:` or another
+  https address is accepted, nobody's email goes there by default). A missing key, or two
+  that do not make a pair, means push is **off**: `/api/state` says so, subscribing and
+  one-time messages answer 503 `push_not_configured`, the cron returns before it reads
+  anything, and nothing logs an error. Changing the keys invalidates every subscription
+  (README). The tests use one throw-away pair, `scripts/lib/test-vapid.mjs`.
+- **Endpoint allowlist** (`src/lib/push-subscription.js`), checked when a subscription is
+  stored and again before every send, because the endpoint is an address the Worker
+  fetches and a member chooses it: `https:` only, the default port, no user name or
+  password in it, and a host equal to or a subdomain of `fcm.googleapis.com`,
+  `push.services.mozilla.com`, `push.apple.com` or `notify.windows.com`. IP addresses and
+  every other host are refused. Only with `TEST_MODE=1`, also `http://127.0.0.1:<port>`
+  (the stand-in push service of the tests). A stored endpoint that no longer passes is
+  treated as gone.
+- **Sending** (`src/lib/webpush.js`, `src/push.js`): RFC 8291 encryption (`aes128gcm`, RFC
+  8188: an ephemeral P-256 key and a 16-byte salt per push, one record, padding
+  delimiter `0x02`) and an RFC 8292 VAPID token (ES256; `aud` the endpoint's origin, `exp`
+  12 hours ahead, `sub`), made once an hour per push service per isolate. Headers:
+  `Authorization: vapid t=<jwt>, k=<public key>`, `Content-Encoding: aes128gcm`,
+  `Content-Type: application/octet-stream`, `TTL` (automatic 4 hours, one-time 24 hours,
+  test 1 hour), `Urgency: high`, and for automatic ones `Topic: auto-<id>`, so a newer one
+  replaces one not yet delivered. No redirects are followed; a push that takes over 10
+  seconds counts as failed.
+- **Payload** (encrypted; what `public/sw.js` shows as it is): `{ title, body, url, tag }`,
+  `title` the challenge's `title` setting.
+  - Automatic: `body` the organizer's text, `url` `"/#today"` for `not_checked_in` and
+    `"/"` for `everyone`, `tag` `"auto-<id>"`.
+  - One-time: `url` `"/"`, `tag` `"message-<id>"`.
+  - Test: `body` "Notifications are on." followed, when there is an enabled
+    `not_checked_in` automatic notification, by " You'll get a reminder at 7:00 PM on days
+    you haven't checked in." (the earliest one's time, written like the rest of the app),
+    `url` `"/"`, `tag` `"test"`.
+  - `{first_name}` in the organizer's text (automatic and one-time) becomes the member's
+    first name, the first word of their display name. Without one, the placeholder goes
+    with the `", "` that joins it to the sentence, and a sentence that began with it
+    starts with a capital letter.
+- **Answers.** 2xx: accepted (the device's failure count goes back to 0). 404 or 410: the
+  device no longer exists and is deleted at once. Anything else, or no answer: a failure;
+  a device is deleted after 5 failures in a row. Nothing is retried in the same run; a
+  claimed push is never sent again (below).
+- **The cron** (`scheduled()` in `src/index.js`, every minute; `runPushTick` in
+  `src/push.js`). An idle run costs one D1 statement (the settings it needs, the enabled
+  automatic notifications, the oldest unfinished one-time message). At most 25 pushes per
+  run, automatic ones first, then a one-time message, shared between them. The devices
+  are **claimed before anything is sent**, in one statement per kind, never one per
+  member: for automatic notifications a row in `push_schedule_sends` per notification,
+  device and date (`INSERT OR IGNORE … RETURNING`), for a one-time message the device's
+  `message_id` (`UPDATE … RETURNING`); runs that overlap therefore never send the same
+  push twice. The sends run in parallel; the answers are written in one batch. A run that
+  tried anything logs one line, counts only: "Push run: 3 pushes (2 automatic, 1
+  one-time): 3 accepted, 0 not accepted, 0 devices removed."
+- **When an automatic notification is due** (`src/lib/push-schedule.js`): only when it is
+  enabled and only on a check-in day, in the challenge timezone (that day's time is at or
+  after check-ins open, and the date is not after `end_date`); from its time until two
+  hours later, and never past the end of that day, so a late run never sends a morning
+  message at night. It goes to every device that had notifications on before that time
+  today (one turned on later waits until tomorrow) and has not had it today; for
+  `not_checked_in`, only if its member has nothing logged for today. Each device gets
+  each automatic notification at most once a day: changing the text or the time does not
+  send it again to a device that has had it. When every device it was due for has had
+  it, `done_on` stops later runs from looking.
+- **One-time messages** are sent oldest first, one at a time: the first 25 straight after
+  the organizer writes it, the rest by the cron, 25 a minute less what automatic
+  notifications took. Each goes to the devices that had notifications on when it was
+  written and never to one turned on afterwards; a device that misses it is not sent it
+  again.
 
 ## 5. Participant app (`/`)
 
@@ -796,6 +1031,70 @@ must be fast: open → tap what you did → done. Mobile-first; also good on des
   - Account settings' "Profile photo" row reads "Add photo" or "Change photo", and
     "Remove photo" while there is one (it removes at once, with a toast). A tap on the
     backdrop, like Escape, does not close the crop screen while it is saving.
+- **Push notifications** (the server side is section 4, "Push notifications"). Nothing
+  about notifications is shown while `/api/state`'s `push.enabled` is false.
+  - `public/sw.js` at the site root, registered from the app on every load with scope
+    `/` and `updateViaCache: "none"`, served with `Cache-Control: no-cache` (through
+    `public/_headers`). Its `push` handler **always** shows a notification for every push
+    (iOS revokes the permission of a site that receives pushes without showing one):
+    the payload's title, body, `tag` and `data.url`, icon `/icons/icon-192.png`, and a
+    monochrome badge for Android. `notificationclick` focuses an open window of the site
+    and navigates it to `data.url`, or opens one there. `pushsubscriptionchange`
+    resubscribes and sends `PUT /api/me/push`, as far as it can. **No `fetch` handler and
+    no caching**: the site keeps loading fresh from the network.
+  - The manifest (`name`, `short_name` "Finisher", `start_url`, `display: standalone`,
+    icons) and the apple-touch-icon make "Add to Home Screen" produce an app. Run from the
+    Home Screen, the top of the page clears the iPhone status bar and notch
+    (`env(safe-area-inset-top)`); the tab bar already clears the bottom.
+  - A small pure module decides what this device can do (unit-tested with user-agent
+    strings and flags): **ready** (service worker, `PushManager` and `Notification`
+    available; on iOS/iPadOS only when running standalone from the Home Screen);
+    **ios-home-screen** (iPhone or iPad, Safari or another iOS browser that can add to the
+    Home Screen, iOS 16.4 or later, not standalone; an iPad that reports a Mac user agent
+    is recognised by its touch points); **ios-in-app** (the web views of Instagram,
+    Facebook, Messenger, Gmail, LinkedIn and the like, which cannot add to the Home
+    Screen); **ios-too-old** (before 16.4); **denied** (the permission was refused);
+    **unsupported** (anything else).
+  - **A one-time prompt**, once per member per device (`localStorage`, keyed by member
+    id, recorded when it is shown), after the first render settles, to a signed-in member
+    when push is enabled and this device is not subscribed and is ready, ios-home-screen
+    or ios-in-app. At most one prompt per page load: this one comes before the photo
+    prompt, which then waits for a later visit. It behaves like the photo prompt (focus
+    moves in, Escape closes, focus returns, no scrolling behind, never on top of another
+    sheet or during a check-in save), except that it **may** appear in the page load of a
+    sign-in (that is what happens when someone opens the new Home Screen app and signs
+    in), though not in the one in which they first joined.
+    - ready: heading "Turn on reminders?", text "Get a reminder at 7:00 PM on days you
+      haven't checked in yet." (the earliest of `push.reminder_times`; with none, "Get
+      notifications from the challenge."), buttons "Turn on reminders" and "Not now".
+    - ios-home-screen: heading "Get reminders on your iPhone" ("iPad" on an iPad), and
+      numbered steps with Safari's share icon drawn inline: 1 Tap the Share button
+      [icon]. 2 Choose "Add to Home Screen", then "Add". 3 Open December Finisher from
+      your Home Screen and sign in with your email and PIN. 4 Tap "Turn on reminders".
+      Button "Got it".
+    - ios-in-app: heading "Open this page in Safari", one line saying that reminders
+      need the page added to the Home Screen from Safari, the address
+      decemberfinisher.com shown plainly with a "Copy link" button, and "Got it".
+  - **Turning on**, only from a tap, with `Notification.requestPermission()` called
+    synchronously in the handler (iOS requires it): permission →
+    `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: push.public_key })`
+    → `PUT /api/me/push` → `POST /api/me/push/test` → toast "Reminders are on." Refused →
+    plain instructions to allow notifications in the phone's settings (iPhone: Settings >
+    Notifications > Finisher; Android: the site's notification setting). Every failure is
+    explained in plain words, the server's sentence shown as it is; never a dead button.
+  - Account settings has a **"Reminders"** row: this device's state and one action (Turn
+    on / Turn off / How to turn on, which shows the same steps / Blocked, which shows how
+    to allow), and "Send a test notification" while on.
+  - Signing out on a subscribed device first sends `DELETE /api/me/push` for its endpoint
+    and unsubscribes locally, then signs out.
+  - Signed in, with the permission granted and a subscription present, the app sends it
+    again with `PUT /api/me/push` at most once a day, so the server follows a browser that
+    replaced it (the `push` limit is 60 an hour per network address).
+  - Run from the Home Screen while signed out, the home view shows one quiet line near its
+    way to sign in: "Sign in to finish setting up reminders."
+  - Member text with `textContent` only, no inline scripts or handler attributes; the CSP
+    stays as it is (a service worker falls under `'self'`). New modules join the
+    `modulepreload` list.
 - **The team's logo** (`public/brand/invictus.svg`, a single-colour vector) appears in
   exactly two places, both on the Leaderboard (home) view, the way the organizer's
   reference site places a logo — but with **no caption of any kind** (it is not a
@@ -958,6 +1257,28 @@ cobalt for actions, display font for headings and numbers.
   and "3rd place" (`prize_1`–`prize_3`, `maxlength` 80), saved with the rest of the
   form, with the help text "Shown on the home page and the Rules page. Leave a place
   empty to hide it; leave all three empty to hide the section."
+- **Notifications** (a tab after Settings; everything about push in one place, from the
+  overview's `push`):
+  - Status: "N members have notifications on (M devices)". When `push.configured` is
+    false, a short note that notifications are off, and nothing else.
+  - **Automatic notifications**: the list, by time. Each shows the time, who gets it
+    ("Members who haven't checked in yet" / "Everyone with notifications on"), the
+    message, an on/off switch, "Sent today: N", Edit and Delete. Delete asks first with
+    the panel's confirm ("Delete the 7:00 PM notification? It stops being sent.").
+    "Add an automatic notification" opens the same form as Edit: time (a select in
+    15-minute steps from 5:00 AM to 11:00 PM), who gets it (two radio choices), message
+    (a textarea with a 160-character limit and a live count), a live preview drawn like
+    a phone notification (app name, title, body with `{first_name}` shown as an example
+    name), and the hint "Tip: {first_name} is replaced with each member's first name."
+    Under the list: "Sent every day of the challenge at the time shown (Central time)."
+    (the timezone's name from the settings). An empty list has a friendly empty state
+    with the Add button; at 10 the limit is explained.
+  - **Send a one-time notification**: a textarea (160-character limit, live count), the
+    same preview, "Send now" → the panel's confirm "Send this to N members now?" → the
+    result. Below it the recent one-time messages with their state (sent / failed /
+    still sending, from `sent`, `failed` and `pending`) and the panel's refresh.
+  - The edit-participant dialog has one line: "Notifications: on (2 devices)" or
+    "Notifications: off" (from `push_devices`).
 - **Danger zone**: recompute, reset check-ins, reset participants (type RESET to confirm,
   in any letter case; each dialog offers the CSV exports as a record first).
 - Every mutation shows success/failure feedback; server `error.message` is surfaced.
@@ -999,6 +1320,20 @@ cobalt for actions, display font for headings and numbers.
   writes nothing. The route handlers are run on an in-memory stand-in for D1 to show
   that a payload asks for photo versions in one statement however many members there
   are, and that nothing but the photo route reads a photo.
+  The upgrade to version 3 is run on a copy of the live database at version 2 the same
+  way: it adds the four push tables and the default automatic notification exactly
+  once, nothing else changes, racing cold starts are harmless, a second cold start
+  asks one question, and a deleted default does not come back when the batch runs again.
+  Push: base64url; RFC 8291 encryption reproducing the example of its Appendix A byte
+  for byte (the ephemeral key and salt injected); the VAPID token (claims, and a
+  signature that verifies with the public key); the endpoint allowlist (every refusal:
+  http, other hosts, look-alikes such as `fcm.googleapis.com.evil.example`, user names,
+  ports, IP addresses); when an automatic notification is due (time zones, the two-hour
+  window, the end of the day, check-in days only); the text (`{first_name}`, including a
+  name that is empty, one word or odd); and the cron run on the stand-in for D1: an idle
+  minute costs one statement, the statements of a run are the same for 30 members as for
+  60, the 25-push limit carries over to the next runs, overlapping runs never send twice,
+  gone and failing devices are removed, and the log line holds counts only.
 - API tests against real `wrangler dev` (use `--var TEST_MODE:1 --var ADMIN_PASSWORD:…`,
   a fresh `--persist-to` directory and `X-Test-Now`) covering: join/login/logout, PIN
   lockout, name and email uniqueness, join code, check-in happy path, weekly/monthly
@@ -1022,7 +1357,25 @@ cobalt for actions, display font for headings and numbers.
   removal and the version continuing after it, every refusal with its message and
   field, 401 / 415 / 413 / 429, that no route touches another member's photo, the
   organizer's removal, removal with the member and both resets, and that no payload
-  carries the photo.
+  carries the photo. A fifth server runs on the live database as it stands when schema
+  version 3 is deployed (version 2, with photos, sessions and the organizer's changes):
+  everything reads as before apart from the new fields, there is exactly one automatic
+  notification, and the evening reminder reaches only the member who has not checked
+  in. A sixth has no VAPID keys: `push.enabled` is false and nothing about push works or
+  breaks. Push notifications run against a stand-in push service on 127.0.0.1
+  (`tests/support/push-service.mjs`, shared with the browser tests), which checks every
+  VAPID token (signature, `aud`, `exp`, `sub`), decrypts every push with the test
+  device's private key (its own RFC 8291 code, not the app's) so the tests read the
+  actual notification, and can answer 201, 404, 410, 429 or 500: turning on and off,
+  ownership, every refusal (the SSRF attempts among them), the device limit and the rate
+  limits, the test notification and its 404/410/502; automatic notifications end to end
+  (two at different times and audiences, the window, once per device per day also with
+  overlapping runs, check-in days only, switched off, edited, deleted, `{first_name}`, a
+  device turned on after the time); one-time messages over several runs with more
+  devices than one run sends and none twice, not to a device turned on later; 404/410
+  and 5-failure removal; removal of a member and both resets; that no payload or export
+  carries an endpoint or a key (the JSON is walked); and the real `scheduled()` entry
+  through `/__scheduled`.
 - Unit tests over the site's own files: everything in `public/` has a type the pack
   script knows and resolves every local address it points at, nothing is loaded from
   another host, the `modulepreload` list equals the import graph, the Content-Security-
@@ -1042,7 +1395,8 @@ cobalt for actions, display font for headings and numbers.
   organizer panel, the end of the challenge, the team's logo, profile photos (adding
   one through the crop screen with the fixtures in `tests/fixtures/avatars/`, the photo
   showing everywhere on the page at once, the fall-back to the initial, the one-time
-  prompt, the organizer taking one down), and a
+  prompt, the organizer taking one down), push notifications (against the stand-in push
+  service, never a real one), and a
   deployment without an organizer password. No test hard-codes the prize wording: the
   defaults are read from `src/defaults.js` or `/api/state`. Every page a test opens must stay free of
   console errors, failed requests, policy violations and requests to other hosts,

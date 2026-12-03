@@ -354,7 +354,7 @@ describe('the organizer', () => {
     expectOk(await upload(person.client, base64(PHOTO)));
     const admin = await adminClient({ now: NOW });
     const overview = expectOk(await admin.delete(`/api/admin/users/${person.id}/avatar`));
-    assert.deepEqual(Object.keys(overview).sort(), ['activities', 'admin_password_source', 'ok', 'phase', 'scoring', 'settings', 'stats', 'users']);
+    assert.deepEqual(Object.keys(overview).sort(), ['activities', 'admin_password_source', 'ok', 'phase', 'push', 'scoring', 'settings', 'stats', 'users']);
     assert.equal(overview.users.find((user) => user.id === person.id).avatar_url, null);
     allEqual(await everywhere(person), null);
     expectError(await new Client().get(urlOf(person.id, 1)), 404, 'not_found');

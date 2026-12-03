@@ -8,39 +8,53 @@ import { assertAdminMayEdit, saveCheckin } from '../checkins.js';
 import { DEFAULT_POINTS } from '../defaults.js';
 import { HttpError, badRequest, conflict, invalidCredentials, notFound, ok, readJsonObject } from '../http.js';
 import { parseActivityIds } from '../lib/checkin.js';
-import { computePhase, isValidDate } from '../lib/dates.js';
+import { addDays, computePhase, isValidDate } from '../lib/dates.js';
 import { rankUsers } from '../lib/scoring.js';
 import {
   cleanActivityLabel, cleanActivityPoints, cleanAdminPassword, cleanBoolean, cleanEmail, cleanGoal, cleanName,
   cleanPin, cleanSettingsPatch, cleanTier, emailKey, nameKey, parseIdList, requireKnownFields,
 } from '../lib/validate.js';
-import { adminProfile, avatarVersions, buildChallenge, buildStats, checkinsByDate, streakContext } from '../lib/views.js';
+import {
+  adminProfile, avatarVersions, buildChallenge, buildStats, checkinsByDate, pushDeviceCounts, pushOverview, streakContext,
+} from '../lib/views.js';
 import { adminSettings, parseSettings, saveSettingsStatement, settingsQuery } from '../settings.js';
 import {
-  allActivitiesQuery, allUsersQuery, avatarVersionsQuery, clearAvatarStatement, refreshAggregatesStatement,
-  rescoreAllCheckinsStatement, takenField, timesLoggedQuery, updateUserStatement, userAvatarQuery, userCheckinsQuery,
-  userWithRankQuery,
+  allActivitiesQuery, allUsersQuery, avatarVersionsQuery, clearAvatarStatement, pushDeviceCountsQuery, pushMessagesQuery,
+  pushScheduleSentQuery, pushSchedulesQuery, refreshAggregatesStatement, rescoreAllCheckinsStatement, takenField,
+  timesLoggedQuery, updateUserStatement, userAvatarQuery, userCheckinsQuery, userPushDevicesQuery, userWithRankQuery,
 } from '../store.js';
 
 const MAX_ACTIVITIES_PER_TIER = 100;
 const DAY_SECONDS = 86_400;
+/** How many one-time messages the overview lists, newest first. */
+const OVERVIEW_MESSAGES = 5;
 
 const TAKEN_ERRORS = {
   name: () => new HttpError(409, 'name_taken', 'Another participant already has that name.', { field: 'name' }),
   email: () => new HttpError(409, 'email_taken', 'Another participant already uses that email.', { field: 'email' }),
 };
 
-function overviewQueries(db) {
-  return [settingsQuery(db), allActivitiesQuery(db), allUsersQuery(db), timesLoggedQuery(db), avatarVersionsQuery(db)];
+function overviewQueries(ctx) {
+  const { db } = ctx;
+  // "Today" in the challenge timezone is never before yesterday in UTC.
+  const sinceDate = addDays(ctx.nowIso.slice(0, 10), -1);
+  return [
+    settingsQuery(db), allActivitiesQuery(db), allUsersQuery(db), timesLoggedQuery(db), avatarVersionsQuery(db),
+    pushDeviceCountsQuery(db), pushSchedulesQuery(db), pushScheduleSentQuery(db, sinceDate),
+    pushMessagesQuery(db, OVERVIEW_MESSAGES),
+  ];
 }
 
-function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, timesResult, avatarsResult]) {
+function buildOverview(ctx, results) {
+  const [settingsResult, activitiesResult, usersResult, timesResult, avatarsResult] = results;
+  const [devicesResult, schedulesResult, sentResult, messagesResult] = results.slice(5);
   const settings = parseSettings(settingsResult.results);
   const activities = activitiesResult.results;
   const users = usersResult.results;
   const challenge = buildChallenge(settings, activities.filter((activity) => !activity.archived), ctx.now);
   const timesLogged = new Map(timesResult.results.map((row) => [row.id, row.times]));
   const avatars = avatarVersions(avatarsResult.results);
+  const pushDevices = pushDeviceCounts(devicesResult.results);
   return {
     settings: adminSettings(settings),
     admin_password_source: adminPasswordSource(settings),
@@ -56,7 +70,15 @@ function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, time
       archived: activity.archived === 1,
       times_logged: timesLogged.get(activity.id) ?? 0,
     })),
-    users: rankUsers(users).map((user) => adminProfile(user, challenge, ctx.nowIso, avatars)),
+    users: rankUsers(users).map((user) => adminProfile(user, challenge, ctx.nowIso, avatars, pushDevices)),
+    push: pushOverview({
+      configured: (ctx.push ?? null) !== null,
+      deviceRows: devicesResult.results,
+      scheduleRows: schedulesResult.results,
+      sentRows: sentResult.results,
+      messageRows: messagesResult.results,
+      today: challenge.phase.today,
+    }),
   };
 }
 
@@ -64,8 +86,8 @@ function buildOverview(ctx, [settingsResult, activitiesResult, usersResult, time
  * Runs `writes` and the overview queries as one transaction. Returns the write results
  * and the overview as it stands after them, so every change answers with fresh data.
  */
-async function writeThenOverview(ctx, writes) {
-  const results = await ctx.db.batch([...writes, ...overviewQueries(ctx.db)]);
+export async function writeThenOverview(ctx, writes) {
+  const results = await ctx.db.batch([...writes, ...overviewQueries(ctx)]);
   return {
     writeResults: results.slice(0, writes.length),
     overview: buildOverview(ctx, results.slice(writes.length)),
@@ -112,7 +134,7 @@ export async function adminLogout(ctx) {
 }
 
 export async function getOverview(ctx) {
-  return ok(buildOverview(ctx, await ctx.db.batch(overviewQueries(ctx.db))));
+  return ok(buildOverview(ctx, await ctx.db.batch(overviewQueries(ctx))));
 }
 
 export async function putSettings(ctx) {
@@ -282,6 +304,11 @@ export async function deleteUser(ctx, { id }) {
     ctx.db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
     // The whole row, not just the photo: participant ids are never handed out again.
     ctx.db.prepare('DELETE FROM avatars WHERE user_id = ?').bind(id),
+    // Their devices stop getting notifications.
+    ctx.db.prepare(
+      'DELETE FROM push_schedule_sends WHERE subscription_id IN (SELECT id FROM push_subscriptions WHERE user_id = ?)',
+    ).bind(id),
+    ctx.db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').bind(id),
   ]);
   if (writeResults[0].meta.changes === 0) throw notFound("We couldn't find that participant.");
   return ok(overview);
@@ -294,33 +321,38 @@ export async function deleteUserAvatar(ctx, { id }) {
   return ok(overview);
 }
 
-/** `avatarRows` are the rows of a query for this participant's photo version. */
-function userCheckinsBody(ctx, user, checkinRows, settings, avatarRows) {
+/**
+ * `avatarRows` and `deviceRows` are the rows of the queries for this participant's
+ * photo version and their devices with notifications on.
+ */
+function userCheckinsBody(ctx, user, checkinRows, settings, avatarRows, deviceRows) {
   return {
-    user: adminProfile(user, streakContext(settings, ctx.now), ctx.nowIso, avatarVersions(avatarRows)),
+    user: adminProfile(user, streakContext(settings, ctx.now), ctx.nowIso, avatarVersions(avatarRows), pushDeviceCounts(deviceRows)),
     checkins: checkinsByDate(checkinRows, settings),
   };
 }
 
 export async function getUserCheckins(ctx, { id }) {
-  const [settingsResult, userResult, checkins, avatars] = await ctx.db.batch([
+  const [settingsResult, userResult, checkins, avatars, devices] = await ctx.db.batch([
     settingsQuery(ctx.db),
     userWithRankQuery(ctx.db, id),
     userCheckinsQuery(ctx.db, id),
     userAvatarQuery(ctx.db, id),
+    userPushDevicesQuery(ctx.db, id),
   ]);
   const user = userResult.results[0];
   if (!user) throw notFound("We couldn't find that participant.");
-  return ok(userCheckinsBody(ctx, user, checkins.results, parseSettings(settingsResult.results), avatars.results));
+  return ok(userCheckinsBody(ctx, user, checkins.results, parseSettings(settingsResult.results), avatars.results, devices.results));
 }
 
 export async function putUserCheckin(ctx, { id, date }) {
-  const [settingsResult, userResult, activities, checkins, avatars] = await ctx.db.batch([
+  const [settingsResult, userResult, activities, checkins, avatars, devices] = await ctx.db.batch([
     settingsQuery(ctx.db),
     userWithRankQuery(ctx.db, id),
     allActivitiesQuery(ctx.db),
     userCheckinsQuery(ctx.db, id),
     userAvatarQuery(ctx.db, id),
+    userPushDevicesQuery(ctx.db, id),
   ]);
   if (!userResult.results[0]) throw notFound("We couldn't find that participant.");
   if (!isValidDate(date)) {
@@ -336,7 +368,10 @@ export async function putUserCheckin(ctx, { id, date }) {
     { userId: id, date, requestedIds: parseActivityIds(body.activities), settings, asAdmin: true },
     { activities: activities.results, checkinRows: checkins.results },
   );
-  return ok({ ...userCheckinsBody(ctx, outcome.user, outcome.checkinRows, settings, avatars.results), saved: outcome.saved });
+  return ok({
+    ...userCheckinsBody(ctx, outcome.user, outcome.checkinRows, settings, avatars.results, devices.results),
+    saved: outcome.saved,
+  });
 }
 
 export async function recompute(ctx) {
@@ -345,8 +380,10 @@ export async function recompute(ctx) {
 }
 
 /**
- * What each reset removes: every check-in and the totals built from them (photos stay
- * with the people), or everyone who joined as well, with their photos.
+ * What each reset removes: every check-in and the totals built from them (photos and
+ * notifications stay with the people), or everyone who joined as well, with their
+ * photos, their devices and the one-time messages sent to them. The automatic
+ * notifications are the organizer's and stay either way.
  */
 function resetStatements(db, scope) {
   if (scope === 'checkins') {
@@ -360,6 +397,9 @@ function resetStatements(db, scope) {
     db.prepare('DELETE FROM users'),
     db.prepare("DELETE FROM sessions WHERE kind = 'user'"),
     db.prepare('DELETE FROM avatars'),
+    db.prepare('DELETE FROM push_subscriptions'),
+    db.prepare('DELETE FROM push_schedule_sends'),
+    db.prepare('DELETE FROM push_messages'),
   ];
 }
 

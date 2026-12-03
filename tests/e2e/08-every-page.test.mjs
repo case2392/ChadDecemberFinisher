@@ -270,3 +270,58 @@ describe("the team's logo", () => {
     await site.context.close();
   });
 });
+
+// The organizer panel's Notifications section, with something in each of its parts: the
+// default reminder, and a member with notifications on (on the stand-in push service of
+// tests/support/push-service.mjs), so that "Send now" asks before sending.
+describe('the Notifications section of the organizer panel', () => {
+  let push;
+  let device;
+  before(async () => {
+    const { MockPushService } = await import('../support/push-service.mjs');
+    push = await MockPushService.start();
+    device = push.newDevice();
+    expectOk(await member.client.put('/api/me/push', device.subscription, { now: NOW }));
+  });
+  after(async () => {
+    if (device) expectOk(await member.client.request('DELETE', '/api/me/push', { json: { endpoint: device.endpoint }, now: NOW }));
+    await push?.stop();
+  });
+
+  for (const [deviceName, viewport] of VIEWPORTS) {
+    test(`opens cleanly on ${deviceName}, with its forms and confirmations`, async () => {
+      const panel = await openSite(browser, { now: NOW, viewport });
+      await signInAsOrganizer(panel);
+      const { page } = panel;
+      const view = page.locator('#view-notifications');
+      await page.locator('#tabs .tab[data-view="notifications"]').click();
+      await view.locator('#push-status').waitFor();
+      assert.equal(await view.locator('h1').count(), 1, 'one main heading');
+      assert.equal(await hasNoSidewaysScroll(page), true, 'no sideways scrolling');
+      const unnamed = await view.locator('button:visible, a[href]:visible, input:visible, textarea:visible, select:visible')
+        .evaluateAll((controls) => controls
+          .filter((control) => !(control.getAttribute('aria-label') || control.labels?.length || control.textContent.trim()))
+          .map((control) => control.outerHTML.slice(0, 120)));
+      assert.deepEqual(unnamed, [], 'every control has a name');
+
+      const dialog = page.locator('dialog.dlg[open]');
+      const openAndClose = async (label, opens) => {
+        await opens();
+        await dialog.waitFor();
+        assert.equal(await hasNoSidewaysScroll(page), true, `${label}: no sideways scrolling`);
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+      };
+      await openAndClose('the add form', () => view.getByRole('button', { name: 'Add an automatic notification' }).click());
+      await openAndClose('the edit form', () => view.getByRole('button', { name: 'Edit the 7:00 PM notification' }).click());
+      await openAndClose('the delete confirmation', () => view.getByRole('button', { name: 'Delete the 7:00 PM notification' }).click());
+      await openAndClose('the send confirmation', async () => {
+        await page.locator('#push-message').fill('See you at the finish line, {first_name}!');
+        await view.getByRole('button', { name: 'Send now' }).click();
+      });
+      assert.deepEqual(push.received(), [], 'nothing was sent');
+      panel.watch.assertClean();
+      await panel.context.close();
+    });
+  }
+});

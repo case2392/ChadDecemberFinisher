@@ -23,6 +23,15 @@ kickoff, when check-ins open) is decided on the server in the challenge's timezo
 People take part on the website only: they sign in and tick what they did. A score is
 the sum of those check-ins and nothing else.
 
+Members can also turn on push notifications. Once a minute a cron trigger (in
+`wrangler.jsonc`) runs the same Worker, which sends whatever is due: the organizer's
+automatic notifications (the evening check-in reminder to begin with) and one-time
+messages. The pushes are encrypted and signed by the Worker itself (`src/push.js`,
+`src/lib/webpush.js`, on the runtime's WebCrypto, no library), and the browser's service
+worker (`public/sw.js`) shows them. Without the two VAPID secrets (below) all of it is
+switched off: nothing about notifications appears on members' pages, and the organizer
+panel's Notifications tab says they are off.
+
 The pages are not uploaded as Workers Static Assets. Before every `wrangler dev` and
 `wrangler deploy`, wrangler runs `scripts/build-static.mjs`, which packs everything
 under `public/` into one generated module (`src/generated/static-files.js`, not in
@@ -34,8 +43,8 @@ script upload does. The price is small: only the file types listed in
 served, and `public/` has to stay under 2 MB.
 
 ```
-src/            the Worker: routes, auth, scoring, dates
-src/defaults.js the settings and activity list a brand-new database starts with
+src/            the Worker: routes, auth, scoring, dates, push notifications
+src/defaults.js the settings, activity list and first automatic notification a brand-new database starts with
 public/         participant app (index.html, app.js, js/, styles.css) and shared tokens.css
 public/admin/   organizer panel
 public/_headers security headers for every page, cache lifetime for the fonts
@@ -43,6 +52,7 @@ scripts/        the pack step, the two test runners, a demo-data seeder
 tests/unit/     pure logic, and checks on the site's own files
 tests/api/      the HTTP API against a real local server
 tests/e2e/      browser tests of both front ends
+tests/support/  a stand-in push service the API and browser tests send notifications to
 docs/SPEC.md    the specification; docs/design/ the approved design
 ```
 
@@ -79,6 +89,15 @@ the server treats that instant as "now" for that request. The seed script prints
 instant that matches its data. A browser needs an extension that adds a request header
 to use it; the automated tests set it themselves.
 
+**Notifications locally.** `.dev.vars.example` has the tests' throw-away VAPID keys
+(`scripts/lib/test-vapid.mjs`), so push is on in local development. A real browser's
+subscription points at Google's, Mozilla's or Apple's push service, which a local server
+can reach only if this computer can. In test mode the server also accepts
+subscriptions at `http://127.0.0.1:<port>`, which is what the tests do with their
+stand-in push service, and `POST /api/test/tick` runs the cron's work at the test
+clock's time (`wrangler dev --test-scheduled` also offers `/__scheduled`, which runs it
+at the real time).
+
 ## Tests
 
 ```
@@ -103,7 +122,16 @@ seeded before the newest settings (the prizes) existed, and
 fourth runs on a copy of the live database as it stands when the profile photos are
 deployed (members, check-ins, the organizer's changes, schema version 1), and
 `tests/api/version-one-database.test.js` checks that the upgrade to version 2 changes
-nothing anybody sees except that photos now work.
+nothing anybody sees except that photos now work. A fifth does the same for the push
+notifications (schema version 2 to 3, `tests/api/version-two-database.test.js`), and a
+sixth has no VAPID keys, to show that the site works with push switched off
+(`tests/api/push-off.test.js`).
+
+Notifications are never sent to a real push service by the tests. They go to a small
+stand-in on 127.0.0.1 (`tests/support/push-service.mjs`, used by the API and the browser
+tests alike) that checks each push's VAPID signature and decrypts it with the test
+device's key, so the tests read the text a member would see. The test servers get the
+throw-away key pair in `scripts/lib/test-vapid.mjs`, which is never used in production.
 
 The end-to-end tests drive Chromium through the Playwright library. It is deliberately
 not a dependency of this project; install it once on the machine that runs them:
@@ -138,6 +166,30 @@ Two secrets are set on the deployed Worker and are not in this repository:
   different value makes every participant's PIN, and an organizer password saved from
   the panel, stop working.
 
+Two more switch push notifications on; without them the site works as before, with no
+notifications and nothing about them on members' pages (the organizer panel's
+Notifications tab says "Notifications are off"):
+
+- `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`: the key pair the Worker signs every push
+  with. Make a pair once with this one line (Node 22), which prints both:
+  ```
+  node -e "crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']).then(async k=>{const j=await crypto.subtle.exportKey('jwk',k.privateKey);const p=Buffer.from(await crypto.subtle.exportKey('raw',k.publicKey)).toString('base64url');console.log('VAPID_PUBLIC_KEY='+p+'\nVAPID_PRIVATE_KEY='+j.d)})"
+  ```
+  then give each value to wrangler when it asks:
+  ```
+  npx wrangler secret put VAPID_PUBLIC_KEY
+  npx wrangler secret put VAPID_PRIVATE_KEY
+  ```
+  Keep a copy of both somewhere safe. **Do not change them casually.** Every device that
+  has notifications on is tied to the public key it subscribed with: with a new pair the
+  push services refuse the Worker's pushes to all of them, the server forgets each
+  device after five refusals, and every member has to turn reminders off and on again
+  on each of their devices. If a pair is ever lost or leaked, make a new one, set both,
+  and tell the team to do that. Never use the test pair from `scripts/lib/test-vapid.mjs`.
+- `VAPID_SUBJECT` (optional): how a push service can reach whoever runs the site. It
+  defaults to `https://decemberfinisher.com`; set it only on another domain (an https
+  address, or a `mailto:` address if you are happy for the push services to see it).
+
 `TEST_MODE` must never be set on the deployed Worker.
 
 The Worker does not redirect plain `http://` requests itself, and a session cookie is
@@ -165,7 +217,9 @@ For a copy of this site on another account or domain:
    npx wrangler secret put PIN_PEPPER
    ```
    Use a long random string for `PIN_PEPPER`, keep a copy somewhere safe, and never
-   change it afterwards.
+   change it afterwards. For notifications, also set `VAPID_PUBLIC_KEY` and
+   `VAPID_PRIVATE_KEY` (and `VAPID_SUBJECT` for your own domain), made as described
+   above.
 4. `npx wrangler deploy`.
 
 There is no migration step: the first request creates the tables and fills in the
@@ -183,6 +237,17 @@ setting that had none yet (the prizes, on the live database), holding the defaul
 site was already showing. Nothing else is touched: no activity the organizer deleted
 comes back, and every value the organizer saved stays, an emptied prize included.
 Rolling back to the version before is safe too: it ignores the new table.
+
+**Deploying the push notifications** (schema version 3) needs no database step either.
+The first request after the deploy adds four tables (`push_subscriptions`,
+`push_schedules`, `push_schedule_sends`, `push_messages`) and the one default automatic
+notification, the 7:00 PM reminder, under a marker (`push_schedules_seeded` in
+`settings`) so that it is created only that once: if you delete it, no later deploy or
+restart brings it back. Nothing else is touched. The deploy also turns on the
+once-a-minute cron trigger; until the two VAPID secrets are set, each run returns at
+once without reading anything. Setting the secrets needs no deploy of its own. Rolling
+back is safe: the version before ignores the new tables (the next deploy of this one
+does not recreate the reminder).
 
 ### First-run checklist in the organizer panel
 
@@ -259,6 +324,48 @@ Everything below is in the organizer panel.
   IPTC, where a phone records where a picture was taken), so location data is never
   stored. One network address can upload 100 photos an hour, enough for a whole team
   on one Wi-Fi network to add theirs at once.
+- **Notifications.** The Notifications tab holds all of it; it says "Notifications are
+  off" until the VAPID secrets are set (see Deploying). At the top: how many members
+  have notifications on, and on how many devices (someone with a phone and a laptop
+  counts twice).
+  - *How members turn them on.* The app asks once, on each device, and Account settings
+    has a "Reminders" row. On Android and on a computer one tap does it. **On an iPhone
+    or iPad it only works once the site is on the Home Screen**: in Safari, Share → "Add
+    to Home Screen" → "Add", then open December Finisher from the Home Screen, sign in
+    there once with email and PIN (the Home Screen app does not share Safari's
+    sign-in), and tap "Turn on reminders". It needs iOS 16.4 or later; in a Safari tab,
+    or inside Instagram, Facebook, Gmail and the like, it cannot work, and the app tells
+    people what to do instead. Nobody gets anything they did not turn on, and turning
+    them off (Account settings, or signing out on that device) stops them at once.
+  - *Automatic notifications.* Each is sent every day of the challenge at its time, in
+    the challenge's timezone, either to "Members who haven't checked in yet" (those with
+    nothing logged that day) or to "Everyone with notifications on". It starts with one:
+    7:00 PM, "{first_name}, you haven't checked in today. Tap to log your activities."
+    `{first_name}` becomes each member's first name. Add, edit, switch off and on, or
+    delete them, up to 10, at times from 5:00 AM to 11:00 PM in 15-minute steps, with
+    up to 160 characters of text. Nothing is sent before check-ins open on the first
+    day or after the last day. Each device gets each one at most once a day, so
+    changing the text or the time does not send it again to anyone who has had it
+    today; a device that turned notifications on after today's time gets it from
+    tomorrow. "Sent today" counts the devices it reached. If the site is slow it may
+    arrive a little late, but never more than two hours after its time.
+  - *Sending a message now.* "Send a one-time notification": type it (160 characters,
+    `{first_name}` works here too), check the preview, "Send now", confirm. It goes to
+    every device that has notifications on at that moment, whether or not the member has
+    checked in; someone who turns notifications on later does not get it. The first 25
+    go out at once and the rest at 25 a minute, so 38 members with a phone each have it
+    within about two minutes. The recent messages below show how far each has got (sent,
+    failed, still sending). Up to 20 messages a day.
+  - *A member says they get nothing.* Their row's edit dialog says "Notifications: on (N
+    devices)" or "off". If off, they turn it on again (on an iPhone, from the Home
+    Screen app). If on, they can press "Send a test notification" under Account
+    settings → Reminders; if that arrives, the phone itself is fine. A device whose push
+    service says it no longer exists, or that refuses five pushes in a row, is forgotten
+    and has to be turned on again. Phones in Focus or Do Not Disturb mode hold
+    notifications back; nothing on the site can change that.
+  - Removing a member removes their devices. "Reset participants" removes every device
+    and every one-time message and keeps the automatic notifications; "Reset check-ins"
+    leaves all of it.
 - **Changing the activities mid-month.** Archiving hides an activity and keeps the
   points already earned for it, also for people who go on ticking other things on the
   same day. Nobody can newly log it, and a participant can no longer take it off a day
@@ -284,7 +391,11 @@ close for participants, while the organizer can still correct any day.
 
 All data is in the D1 database `december-finisher` (its id is in `wrangler.jsonc`):
 settings, activities, participants (with PIN hashes, never PINs), check-ins,
-sessions, and profile photos (`avatars`, at most 100 KB each, stored as text).
+sessions, profile photos (`avatars`, at most 100 KB each, stored as text), and the push
+notifications: each device's push address and keys (`push_subscriptions`, never shown
+anywhere, not even in the panel or the exports), the automatic notifications, a record
+of which device has had which automatic notification on the last two days, and the
+one-time messages.
 
 The live database was created by an earlier version of the site and keeps what that
 version made and nothing uses any more: two tables, `uploads` and `upload_chunks`, and
@@ -379,6 +490,12 @@ database rows read and 100,000 rows written. They start again at 00:00 UTC, whic
   the end of the month.
 - *Rows written.* About five for each saved tick. "Recalculate totals" and a change of
   points rewrite the check-ins whose score changes, and one row per participant.
+- *Notifications.* The cron runs 1,440 times a day; how Cloudflare counts those runs
+  against the daily requests depends on the plan, but even all of them are under 2% of
+  the allowance. A minute with nothing to send reads a couple of dozen rows (the
+  settings it needs and the automatic notifications): about 30,000 a day, under 1% of
+  the allowance. A push costs a few rows written, and a run sends at most 25, so a whole
+  team's evening reminder is far inside the limits.
 - *Profile photos.* Every page that lists people reads one more row for each member who
   has (or once had) a photo, never the photo itself. A photo is fetched once per device
   and then kept by the browser until it changes, so photos add little to the requests.

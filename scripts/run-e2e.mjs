@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 // Runs the end-to-end browser tests against real, throwaway `wrangler dev` servers:
 // free ports, brand-new databases in temp directories, the test clock switched on.
-// Two servers are started: the site with an organizer password, and a second one
-// without, for the "organizer password not set up" screen. Both are removed again
-// however the run ends, and the exit code is the tests' own.
+// Two servers are started: the site with an organizer password and the test VAPID keys
+// (push notifications on; scripts/lib/test-vapid.mjs), and a second one with neither,
+// for the "organizer password not set up" screen and a site without notifications.
+// Both are removed again however the run ends, and the exit code is the tests' own.
+// The site also runs the Worker's cron handler on GET /__scheduled, and the test-only
+// POST /api/test/tick does the same at the test clock's time; tests/support/
+// push-service.mjs is a stand-in push service the tests can subscribe a browser to.
 //
 //   node scripts/run-e2e.mjs [extra `node --test` options]
 //   e.g. npm run test:e2e -- --test-name-pattern="leaderboard"
@@ -19,6 +23,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { runWithTeardown, startDevServer, startTestRun } from './lib/dev-server.mjs';
+import { TEST_VAPID_VARS } from './lib/test-vapid.mjs';
 
 const TEST_GLOB = 'tests/e2e/**/*.test.mjs';
 const ADMIN_PASSWORD = 'e2e-tests-organizer-password';
@@ -61,7 +66,7 @@ if (nodePath === null) {
 
 process.exitCode = await runWithTeardown(async (track) => {
   const [site, unconfigured] = await Promise.all([
-    startDevServer({ adminPassword: ADMIN_PASSWORD, track }),
+    startDevServer({ adminPassword: ADMIN_PASSWORD, vars: TEST_VAPID_VARS, testScheduled: true, track }),
     startDevServer({ adminPassword: '', track }),
   ]);
   const env = { BASE_URL: site.baseUrl, UNCONFIGURED_URL: unconfigured.baseUrl, ADMIN_PASSWORD, NODE_PATH: nodePath };
